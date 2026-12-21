@@ -1,6 +1,6 @@
 // Bubget service worker: offline app shell + weekly summary notifications.
-const VERSION = 'bubget-v11';
-const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'js/app.js', 'js/importer.js', 'vendor/supabase.js',
+const VERSION = 'bubget-v12';
+const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'js/app.js', 'js/importer.js', 'js/icons.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => {

@@ -1,5 +1,6 @@
 // ===== Bubget: a friendly budget for two =====
 import * as IMP from './importer.js';
+import * as ICONS from './icons.js';
 
 const CFG = window.BUBGET_CONFIG || {};
 const LOCALE = CFG.LOCALE || 'en-AU';
@@ -30,6 +31,8 @@ const pretty = t => nickname(t) || (t.source === 'manual' ? (t.description || ''
 const kfmt = n => Math.abs(n) >= 1000 ? '$' + (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : money(n);
 const sum = (arr, f = x => x) => arr.reduce((a, x) => a + f(x), 0);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
+// A category's icon: the matching line icon in its colour, or the emoji itself if there isn't one.
+const ico = (emoji, color, size = 22) => { const n = ICONS.iconName(emoji); return n ? ICONS.svgIcon(n, size, color || 'currentColor') : `<span class="em">${esc(emoji || '')}</span>`; };
 const PALETTE = ['#22c55e', '#f97316', '#3b82f6', '#eab308', '#8b5cf6', '#ec4899', '#14b8a6', '#f43f5e', '#a855f7', '#06b6d4', '#94a3b8', '#10b981', '#64748b', '#ef4444', '#0ea5e9', '#84cc16'];
 
 function toast(msg, action, ms = 3200) {
@@ -73,7 +76,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '11';
+const APP_VERSION = '12';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -334,13 +337,13 @@ const splitOptions = (payer) => {
   return [['half', 'Shared 50/50'], ['payer', 'Just theirs'], ['other', `For ${other}`]];
 };
 const pick = (c, selected) => `<button type="button" class="cat-pick ${c.id === selected ? 'on' : ''}" data-cat="${c.id}">
-      <span class="e">${esc(c.emoji)}</span><span>${esc(c.name)}</span></button>`;
+      <span class="e" style="background:${esc(c.color || '#94a3b8')}22">${ico(c.emoji, c.color, 20)}</span><span>${esc(c.name)}</span></button>`;
 const catGrid = (selected, kinds = ['spend', 'income', 'ignore']) => {
   const tops = S.categories.filter(c => kinds.includes(c.kind) && !(c.parent_id && catById(c.parent_id)));
   const singles = tops.filter(c => !childrenOf(c.id).length);
   const groups = tops.filter(c => childrenOf(c.id).length);
   return `<div class="cat-wrap"><div class="cat-grid">${singles.map(c => pick(c, selected)).join('')}</div>
-    ${groups.map(g => `<div class="cat-group"><div class="cat-group-h">${esc(g.emoji)} ${esc(g.name)}</div>
+    ${groups.map(g => `<div class="cat-group"><div class="cat-group-h">${ico(g.emoji, g.color, 16)} ${esc(g.name)}</div>
       <div class="cat-grid">${childrenOf(g.id).map(c => pick(c, selected)).join('')}${pick({ ...g, emoji: '…', name: 'Other ' + g.name }, selected)}</div></div>`).join('')}</div>`;
 };
 
@@ -418,14 +421,14 @@ function renderOnboarding() {
 }
 
 // ---------- main shell ------------------------------------------------------------------------
-const TABS = [['home', '🏠', 'Home'], ['spending', '🧾', 'Spending'], ['goals', '🎯', 'Goals'], ['charts', '📊', 'Charts']];
+const TABS = [['home', 'house', 'Home'], ['spending', 'receipt', 'Spending'], ['goals', 'target', 'Goals'], ['charts', 'chart-column', 'Charts']];
 function render() {
   if (!S.me) return;
   const body = { home: homeHTML, spending: spendingHTML, goals: goalsHTML, charts: chartsHTML }[S.tab]();
   app.innerHTML = `<div class="screen">${body}</div>
     ${S.editBudgets && S.tab === 'home' ? '' : `<button class="fab" data-act="add" aria-label="Add spending">+</button>`}
     <nav class="nav"><div class="nav-inner">${TABS.map(([k, ic, l]) =>
-      `<button data-act="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`).join('')}</div></nav>`;
+      `<button data-act="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ic">${ICONS.svgIcon(ic, 24)}</span>${l}</button>`).join('')}</div></nav>`;
   animate(app);
 }
 
@@ -448,7 +451,7 @@ function homeHTML() {
   const cats = M.groups.filter(c => c.monthly_budget > 0 || c.spent !== 0).sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
   const catRow = (c, child = false) => `
       <button class="cat-row ${child ? 'child' : ''}" data-act="${c.children?.length ? 'toggle-group' : 'cat'}" data-id="${c.id}">
-        <div class="emoji" style="background:${esc(c.color)}22">${esc(c.emoji)}</div>
+        <div class="emoji" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, child ? 18 : 22)}</div>
         <div class="grow"><div class="row"><span class="name grow ellip">${esc(c.name)}${c.children?.length ? ` <span class="chev-sm">${S.open?.has(c.id) ? '▾' : '▸'}</span>` : ''}</span>
           <span class="amt ${c.left < 0 && c.monthly_budget > 0 ? 'c-bad' : ''}">${c.monthly_budget > 0 ? (c.left >= 0 ? `${money(c.left)} left` : `${money(-c.left)} over`) : money(c.spent)}
           <small>${money(c.spent)}${c.monthly_budget > 0 ? ` of ${money(c.monthly_budget)}` : ' spent'}</small></span></div>
@@ -478,14 +481,14 @@ function homeHTML() {
     const paid = outsidePaid(S.month), total = sum(oc, c => c.monthly_budget);
     const when = paid.length ? new Date(paid[0].date + 'T00:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : '';
     return `<div class="card outside"><h2 class="o-head"><span>${paid.length ? '✅' : '🏦'} Paid from personal accounts</span><span class="num">${money(total)}</span></h2>
-      ${oc.map(c => `<div class="o-row"><span>${esc(c.emoji)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}
+      ${oc.map(c => `<div class="o-row"><span class="tile" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, 18)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}
       ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span><button class="link" data-act="outside-undo">Undo</button></div>`
         : `<div class="o-done"><span class="grow muted">Not ticked for ${esc(monthName(S.month, true))} yet</span><button class="o-pill" data-act="outside-paid">✓ Mark paid</button></div>`}</div>`;
   })()}
   ${S.editBudgets ? budgetEditor() : `<div class="card"><h2 class="cat-head"><span>Categories</span><button class="link" data-act="edit-budgets">✏️ Edit budgets</button></h2>
     ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
         <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
-    ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">❓</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}
+    ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">${ico('❓', 'var(--warn)')}</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}
   </div>`}
   ${M.budget > 0 ? (() => {
     const each = M.budget / 2;
@@ -551,7 +554,7 @@ function txRow(t, i) {
   const who = memberName(t.paid_by);
   const splitTag = settle ? 'Settle up' : (t.paid_by && t.amount < 0 ? ({ half: '50/50', payer: 'Just theirs', other: 'For partner' }[t.split]) : '');
   return `<button class="tx ${!c && !settle ? 'unsorted' : ''}" data-act="edit" data-id="${t.id}" style="animation-delay:${Math.min(i, 15) * 25}ms">
-    <div class="emoji" style="background:${esc(c?.color || '#94a3b8')}22">${settle ? '🤝' : esc(c?.emoji || '❓')}</div>
+    <div class="emoji" style="background:${esc(c?.color || '#94a3b8')}22">${settle ? ico('🤝', 'var(--accent)') : ico(c?.emoji || '❓', c?.color || 'var(--warn)')}</div>
     <div class="grow"><div class="desc ellip">${esc(pretty(t) || c?.name || 'Spending')}</div>
       <div class="meta ellip">${esc(catLabel(c) || (settle ? 'Paying back' : 'Tap to choose a category'))} · ${esc(who)}${splitTag ? ` <span class="tag">${esc(splitTag)}</span>` : ''}</div></div>
     <div class="amt num ${t.amount > 0 ? 'in' : ''}">${t.amount > 0 ? '+' : ''}${money(Math.abs(t.amount), true)}</div></button>`;
@@ -575,7 +578,7 @@ function goalsHTML() {
     return `<div class="card goal-card"><div class="goal ${done ? 'done' : ''}">
       <div class="ring"><svg width="92" height="92" viewBox="0 0 92 92"><circle class="bgc" cx="46" cy="46" r="40"/>
         <circle class="fg" cx="46" cy="46" r="40" stroke-dasharray="${C}" style="stroke-dashoffset:${C}" data-ring="${C * (1 - p)}"/></svg>
-        <div class="mid">${esc(g.emoji)}</div></div>
+        <div class="mid">${ico(g.emoji, 'var(--accent)', 30)}</div></div>
       <button class="grow" style="text-align:left" data-act="goal-edit" data-id="${g.id}">
         <div class="gname">${esc(g.name)}</div>
         <div class="gamt">${count('g-' + g.id, g.saved)} <span class="small muted">of ${money(g.target)} · ${Math.round(p * 100)}%</span></div>
@@ -605,11 +608,11 @@ function chartsHTML() {
   return `<div class="topbar">${monthSwitch()}</div>
   <div class="card"><h2>Where the money went</h2>
     ${total > 0 ? `<div class="donut-wrap"><div class="donut">${donutSVG(top, total)}<div class="center"><div><b class="num">${money(total)}</b><span class="small muted">spent</span></div></div></div>
-      <div class="legend">${top.map(c => `<div class="li"><span class="dot" style="background:${esc(c.color)}"></span><span class="grow ellip">${esc(c.emoji)} ${esc(c.name)}</span><b class="num">${Math.round(c.spent / total * 100)}%</b></div>`).join('')}</div></div>`
+      <div class="legend">${top.map(c => `<div class="li"><span class="dot" style="background:${esc(c.color)}"></span><span class="grow ellip">${ico(c.emoji, c.color, 16)} ${esc(c.name)}</span><b class="num">${Math.round(c.spent / total * 100)}%</b></div>`).join('')}</div></div>`
       : '<div class="empty">No spending this month yet.</div>'}
   </div>
   <div class="card"><h2>Budget vs spent</h2>
-    ${rows.map(c => `<div class="bvs"><div class="top"><span>${esc(c.emoji)} ${esc(c.name)}</span><span class="num ${c.status === 'bad' ? 'c-bad' : ''}">${money(c.spent)} <span class="muted small">/ ${money(c.monthly_budget)}</span></span></div>
+    ${rows.map(c => `<div class="bvs"><div class="top"><span>${ico(c.emoji, c.color, 16)} ${esc(c.name)}</span><span class="num ${c.status === 'bad' ? 'c-bad' : ''}">${money(c.spent)} <span class="muted small">/ ${money(c.monthly_budget)}</span></span></div>
       <div class="track">${bar('bvs-' + c.id, c.spent / scale * 100, 'b-' + c.status)}${c.monthly_budget > 0 ? `<div class="budget" style="left:${(c.monthly_budget / scale * 100).toFixed(1)}%"></div>` : ''}</div></div>`).join('') || '<div class="empty">Add budgets in Settings to compare.</div>'}
     <div class="small muted">The thin line is the budget.</div>
   </div>
@@ -646,14 +649,14 @@ function budgetEditor() {
   const spend = S.categories.filter(c => c.kind === 'spend');
   const tops = spend.filter(c => !c.parent_id || !spend.some(p => p.id === c.parent_id));
   const del = (c, what) => `<button class="be-del" data-act="del-cat" data-id="${c.id}" aria-label="Delete ${esc(what)}">🗑️</button>`;
-  const input = (c, label) => `<div class="be-row"><label class="be-lab"><span class="be-emoji">${esc(c.emoji)}</span><span class="grow ellip">${esc(label ?? c.name)}</span>
+  const input = (c, label) => `<div class="be-row"><label class="be-lab"><span class="be-emoji tile" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, 18)}</span><span class="grow ellip">${esc(label ?? c.name)}</span>
     <span class="be-box">$<input data-budget="${c.id}" inputmode="decimal" enterkeyhint="next" value="${c.monthly_budget ? +c.monthly_budget.toFixed(2) : ''}" placeholder="0"></span></label>${label ? '<span class="be-del"></span>' : del(c, c.name)}</div>`;
   const groupTotal = g => g.monthly_budget + sum(childrenOf(g.id).filter(k => k.kind === 'spend'), k => k.monthly_budget);
   return `<div class="card budget-edit"><h2 class="cat-head"><span>Monthly budgets</span><button class="btn small" data-act="edit-budgets">Done</button></h2>
     <div class="small muted" style="margin:-2px 0 8px">Tap an amount to change it. It saves straight away and applies to every month.</div>
     ${tops.map(g => { const kids = childrenOf(g.id).filter(k => k.kind === 'spend');
       if (!kids.length) return input(g);
-      return `<div class="be-group"><div class="be-gh"><span class="grow">${esc(g.emoji)} ${esc(g.name)}</span><span class="num" data-gtotal="${g.id}">${money(groupTotal(g))}</span>${del(g, g.name)}</div>
+      return `<div class="be-group"><div class="be-gh"><span class="grow be-gname">${ico(g.emoji, g.color, 18)} ${esc(g.name)}</span><span class="num" data-gtotal="${g.id}">${money(groupTotal(g))}</span>${del(g, g.name)}</div>
         ${kids.map(k => input(k)).join('')}${g.monthly_budget ? input(g, 'Other ' + g.name) : ''}</div>`; }).join('')}
     <button class="link" data-act="add-cat" style="margin-top:8px">＋ Add a category</button>
     <div class="be-total"><span>Total each month</span><span class="num" id="be-total">${money(sum(spend, c => c.monthly_budget))}</span></div></div>`;
@@ -1056,7 +1059,7 @@ function openCategories() {
     <p class="muted small" style="margin-top:-6px">Monthly budget total: <b>${money(M.budget)}</b>. Tap one to change it.</p>
     <div class="card" style="padding:4px 14px">${S.categories.filter(c => !(c.parent_id && catById(c.parent_id))).flatMap(c => [c, ...childrenOf(c.id)]).map(c => {
       const kids = childrenOf(c.id), tot = c.monthly_budget + sum(kids, k => k.monthly_budget);
-      return `<button class="list-btn" data-id="${c.id}" style="${c.parent_id ? 'padding-left:28px' : ''}"><span class="emoji" style="width:36px;height:36px;font-size:18px;background:${esc(c.color)}22">${esc(c.emoji)}</span>
+      return `<button class="list-btn" data-id="${c.id}" style="${c.parent_id ? 'padding-left:28px' : ''}"><span class="emoji" style="width:36px;height:36px;font-size:18px;background:${esc(c.color)}22">${ico(c.emoji, c.color, 18)}</span>
       <span class="grow">${esc(c.name)}<span class="small muted">${kinds[c.kind]}${kids.length ? ` · ${kids.length} inside` : ''}</span></span><b class="num">${c.kind === 'spend' ? money(tot) : c.kind === 'income' && c.monthly_budget ? money(c.monthly_budget) : ''}</b><span class="chev">›</span></button>`; }).join('')}</div>
     <button class="btn" id="c-new">＋ Add category</button>`);
   sheet.querySelector('.card').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openCategory(catById(b.dataset.id)); };
@@ -1067,8 +1070,8 @@ function openCategory(c) {
   const isNew = !c;
   const d = c ? { ...c } : { name: '', emoji: '🏷️', color: PALETTE[S.categories.length % PALETTE.length], monthly_budget: 0, kind: 'spend' };
   const sheet = openSheet(`<h3>${isNew ? 'New category' : 'Edit category'}</h3>
-    <div class="row"><input id="c-emoji" value="${esc(d.emoji)}" style="width:70px;text-align:center;font-size:26px;flex:none" maxlength="4">
-      <input id="c-name" placeholder="Name" value="${esc(d.name)}"></div>
+    <input id="c-name" placeholder="Name" value="${esc(d.name)}">
+    <label>Icon</label><div class="icon-pick" id="c-icons">${[...new Set([d.emoji, ...ICONS.PICKER])].filter(Boolean).map(e => `<button type="button" data-e="${esc(e)}" class="${e === d.emoji ? 'on' : ''}">${ico(e, 'currentColor', 20)}</button>`).join('')}</div>
     <label>Type</label>${seg('kind', [['spend', 'Spending'], ['income', 'Money in'], ['ignore', 'Don\'t count']], d.kind)}
     <div id="c-budget-wrap" class="${d.kind === 'ignore' ? 'hidden' : ''}"><label id="c-budget-l">${d.kind === 'income' ? 'Expected each month' : 'Monthly budget'}</label><input id="c-budget" inputmode="decimal" value="${d.monthly_budget || ''}" placeholder="$0">
       <label class="check" id="c-out-wrap" style="${d.kind === 'spend' ? '' : 'display:none'}"><input type="checkbox" id="c-out" ${d.paid_outside ? 'checked' : ''}> Paid from a personal account (tick it off on Home each month)</label></div>
@@ -1077,12 +1080,14 @@ function openCategory(c) {
     <div class="btn-row"><button class="btn" id="c-save">${isNew ? 'Add' : 'Save'}</button></div>
     ${isNew ? '' : '<div class="btn-row"><button class="btn danger" id="c-del">Delete category</button></div>'}`);
   bindSeg(sheet, 'kind', v => { d.kind = v; sheet.querySelector('#c-budget-wrap').classList.toggle('hidden', v === 'ignore'); sheet.querySelector('#c-budget-l').textContent = v === 'income' ? 'Expected each month' : 'Monthly budget'; sheet.querySelector('#c-out-wrap').style.display = v === 'spend' ? '' : 'none'; });
+  const ip = sheet.querySelector('#c-icons'); ip.style.color = d.color;
+  ip.onclick = e => { const b = e.target.closest('[data-e]'); if (!b) return; d.emoji = b.dataset.e; ip.querySelectorAll('button').forEach(x => x.classList.toggle('on', x === b)); };
   sheet.querySelector('#c-colors').onclick = e => {
-    const b = e.target.closest('[data-c]'); if (!b) return; d.color = b.dataset.c;
+    const b = e.target.closest('[data-c]'); if (!b) return; d.color = b.dataset.c; sheet.querySelector('#c-icons').style.color = d.color;
     sheet.querySelectorAll('#c-colors button').forEach(x => { x.style.outline = x === b ? '3px solid var(--text)' : 'none'; });
   };
   sheet.querySelector('#c-save').onclick = async () => {
-    const row = { name: sheet.querySelector('#c-name').value.trim(), emoji: sheet.querySelector('#c-emoji').value.trim() || '🏷️', color: d.color, kind: d.kind, monthly_budget: d.kind !== 'ignore' ? (IMP.parseAmount(sheet.querySelector('#c-budget').value) || 0) : 0 };
+    const row = { name: sheet.querySelector('#c-name').value.trim(), emoji: d.emoji || '🏷️', color: d.color, kind: d.kind, monthly_budget: d.kind !== 'ignore' ? (IMP.parseAmount(sheet.querySelector('#c-budget').value) || 0) : 0 };
     if ('paid_outside' in d || sheet.querySelector('#c-out').checked) row.paid_outside = d.kind === 'spend' && sheet.querySelector('#c-out').checked;
     const par = sheet.querySelector('#c-parent'); if (par) row.parent_id = par.value || null;
     if (!row.name) return toast('Give it a name');
