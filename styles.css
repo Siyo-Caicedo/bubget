@@ -257,7 +257,10 @@ label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px
 label.check input { width: 20px; height: 20px; flex: none; margin-top: 1px; accent-color: var(--accent); }
 /* Edit budgets on Home */
 .cat-head { display: flex; justify-content: space-between; align-items: center; }
-.budget-edit .be-row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-top: 1px solid var(--line); font-size: 16px; margin: 0; font-weight: 500; }
+.budget-edit .be-row { display: flex; align-items: center; gap: 6px; padding: 7px 0; border-top: 1px solid var(--line); }
+.budget-edit .be-lab { display: flex; flex: 1; min-width: 0; align-items: center; gap: 10px; font-size: 16px; margin: 0; font-weight: 500; }
+.budget-edit .be-del { width: 34px; height: 34px; flex: none; background: none; border: 0; font-size: 16px; opacity: .55; padding: 0; }
+.budget-edit .be-del:active { opacity: 1; }
 .budget-edit .be-emoji { width: 26px; text-align: center; }
 .budget-edit .be-box { display: flex; align-items: center; gap: 2px; background: var(--card2); border-radius: 12px; padding: 0 10px; color: var(--muted); font-weight: 700; }
 .budget-edit .be-box input { width: 86px; border: 0; background: transparent; color: var(--text); font: 700 17px var(--num); text-align: right; padding: 9px 0; outline: none; box-shadow: none; margin: 0; }
@@ -265,5 +268,5 @@ label.check input { width: 20px; height: 20px; flex: none; margin-top: 1px; acce
 .budget-edit input.saved { color: var(--good); }
 .budget-edit .be-group { margin-top: 6px; }
 .budget-edit .be-group .be-row { padding-left: 16px; }
-.budget-edit .be-gh { display: flex; justify-content: space-between; padding: 10px 0 4px; font-weight: 800; border-top: 1px solid var(--line); }
+.budget-edit .be-gh { display: flex; align-items: center; gap: 6px; justify-content: space-between; padding: 10px 0 4px; font-weight: 800; border-top: 1px solid var(--line); }
 .budget-edit .be-total { display: flex; justify-content: space-between; padding-top: 12px; margin-top: 6px; border-top: 2px solid var(--line); font-weight: 800; font-size: 17px; }

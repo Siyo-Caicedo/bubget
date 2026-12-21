@@ -73,7 +73,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '10';
+const APP_VERSION = '11';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -423,7 +423,7 @@ function render() {
   if (!S.me) return;
   const body = { home: homeHTML, spending: spendingHTML, goals: goalsHTML, charts: chartsHTML }[S.tab]();
   app.innerHTML = `<div class="screen">${body}</div>
-    <button class="fab" data-act="add" aria-label="Add spending">+</button>
+    ${S.editBudgets && S.tab === 'home' ? '' : `<button class="fab" data-act="add" aria-label="Add spending">+</button>`}
     <nav class="nav"><div class="nav-inner">${TABS.map(([k, ic, l]) =>
       `<button data-act="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}"><span class="ic">${ic}</span>${l}</button>`).join('')}</div></nav>`;
   animate(app);
@@ -645,16 +645,31 @@ function donutSVG(parts, total) {
 function budgetEditor() {
   const spend = S.categories.filter(c => c.kind === 'spend');
   const tops = spend.filter(c => !c.parent_id || !spend.some(p => p.id === c.parent_id));
-  const input = (c, label) => `<label class="be-row"><span class="be-emoji">${esc(c.emoji)}</span><span class="grow ellip">${esc(label ?? c.name)}</span>
-    <span class="be-box">$<input data-budget="${c.id}" inputmode="decimal" enterkeyhint="next" value="${c.monthly_budget ? +c.monthly_budget.toFixed(2) : ''}" placeholder="0"></span></label>`;
+  const del = (c, what) => `<button class="be-del" data-act="del-cat" data-id="${c.id}" aria-label="Delete ${esc(what)}">🗑️</button>`;
+  const input = (c, label) => `<div class="be-row"><label class="be-lab"><span class="be-emoji">${esc(c.emoji)}</span><span class="grow ellip">${esc(label ?? c.name)}</span>
+    <span class="be-box">$<input data-budget="${c.id}" inputmode="decimal" enterkeyhint="next" value="${c.monthly_budget ? +c.monthly_budget.toFixed(2) : ''}" placeholder="0"></span></label>${label ? '<span class="be-del"></span>' : del(c, c.name)}</div>`;
   const groupTotal = g => g.monthly_budget + sum(childrenOf(g.id).filter(k => k.kind === 'spend'), k => k.monthly_budget);
   return `<div class="card budget-edit"><h2 class="cat-head"><span>Monthly budgets</span><button class="btn small" data-act="edit-budgets">Done</button></h2>
     <div class="small muted" style="margin:-2px 0 8px">Tap an amount to change it. It saves straight away and applies to every month.</div>
     ${tops.map(g => { const kids = childrenOf(g.id).filter(k => k.kind === 'spend');
       if (!kids.length) return input(g);
-      return `<div class="be-group"><div class="be-gh"><span>${esc(g.emoji)} ${esc(g.name)}</span><span class="num" data-gtotal="${g.id}">${money(groupTotal(g))}</span></div>
+      return `<div class="be-group"><div class="be-gh"><span class="grow">${esc(g.emoji)} ${esc(g.name)}</span><span class="num" data-gtotal="${g.id}">${money(groupTotal(g))}</span>${del(g, g.name)}</div>
         ${kids.map(k => input(k)).join('')}${g.monthly_budget ? input(g, 'Other ' + g.name) : ''}</div>`; }).join('')}
+    <button class="link" data-act="add-cat" style="margin-top:8px">＋ Add a category</button>
     <div class="be-total"><span>Total each month</span><span class="num" id="be-total">${money(sum(spend, c => c.monthly_budget))}</span></div></div>`;
+}
+function confirmDeleteCategory(id) {
+  const c = S.categories.find(x => x.id === id); if (!c) return;
+  const n = S.txns.filter(t => t.category_id === id).length, kids = childrenOf(id);
+  const sheet = openSheet(`<h3>Delete ${esc(c.emoji)} ${esc(c.name)}?</h3>
+    <p class="muted">${c.monthly_budget ? `Its ${money(c.monthly_budget)} monthly budget goes away. ` : ''}${kids.length ? `Its ${kids.length} subcategories (${kids.map(k => esc(k.name)).join(', ')}) stay, as their own categories. ` : ''}${n ? `Its ${n} transaction${n === 1 ? '' : 's'} will go back to "needs a category". ` : ''}This can't be undone.</p>
+    <div class="btn-row"><button class="btn danger" id="d-yes">Delete</button></div><div class="btn-row"><button class="btn secondary" id="d-no">Keep it</button></div>`);
+  sheet.querySelector('#d-no').onclick = closeSheet;
+  sheet.querySelector('#d-yes').onclick = async e => {
+    e.target.disabled = true;
+    try { await sb.from('categories').delete().eq('id', id).throwOnError(); closeSheet(); await loadAll(); render(); toast('Deleted'); }
+    catch (err) { e.target.disabled = false; fail(err); }
+  };
 }
 app.addEventListener('change', async e => {
   const inp = e.target.closest('[data-budget]'); if (!inp) return;
@@ -689,6 +704,8 @@ app.addEventListener('click', e => {
   else if (act === 'outside-undo') undoOutsidePaid(S.month);
   else if (act === 'settings') openSettings();
   else if (act === 'unsorted') { S.tab = 'spending'; S.filter.mode = 'unsorted'; render(); }
+  else if (act === 'del-cat') confirmDeleteCategory(el.dataset.id);
+  else if (act === 'add-cat') { S.catFromHome = true; openCategory(null); }
   else if (act === 'edit-budgets') { S.editBudgets = !S.editBudgets; render(); if (S.editBudgets) document.querySelector('.budget-edit')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   else if (act === 'toggle-group') { S.open ||= new Set(); S.open.has(el.dataset.id) ? S.open.delete(el.dataset.id) : S.open.add(el.dataset.id); render(); }
   else if (act === 'cat') { S.tab = 'spending'; S.filter.mode = 'cat:' + el.dataset.id; render(); scrollTo(0, 0); }
@@ -1072,7 +1089,7 @@ function openCategory(c) {
     try {
       if (isNew) await sb.from('categories').insert({ ...row, household_id: S.me.household_id, sort: 150 }).throwOnError();
       else await sb.from('categories').update(row).eq('id', c.id).throwOnError();
-      await loadAll(); render(); openCategories(); toast('Saved ✅');
+      await loadAll(); render(); if (S.catFromHome) { S.catFromHome = false; closeSheet(); } else openCategories(); toast('Saved ✅');
     } catch (e) { fail(e); }
   };
   sheet.querySelector('#c-del')?.addEventListener('click', async () => {
