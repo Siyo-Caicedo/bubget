@@ -33,7 +33,7 @@ async function weekly() {
   const { data: households, error } = await db.from('households').select('id');
   if (error) throw error;
   for (const hh of households) {
-    const [{ data: cats }, { data: tx }, { data: subs }] = await Promise.all([
+    const [{ data: cats }, { data: allTx }, { data: subs }] = await Promise.all([
       db.from('categories').select('*').eq('household_id', hh.id),
       db.from('transactions').select('*').eq('household_id', hh.id).gte('date', `${month}-01`.localeCompare(weekAgo) < 0 ? `${month}-01` : weekAgo),
       db.from('push_subscriptions').select('*').eq('household_id', hh.id),
@@ -42,6 +42,7 @@ async function weekly() {
     const kind = Object.fromEntries(cats.map(c => [c.id, c.kind]));
     const isSpend = t => t.split !== 'settle' && (t.category_id ? kind[t.category_id] === 'spend' : +t.amount < 0);
     const spentOf = list => -list.filter(isSpend).reduce((a, t) => a + +t.amount, 0);
+    const tx = (allTx || []).filter(t => !t.personal_of); // personal spending isn't part of the shared budget
     const week = tx.filter(t => t.date > weekAgo && t.date <= today);
     const mtd = tx.filter(t => t.date.startsWith(month));
     const budget = cats.filter(c => c.kind === 'spend').reduce((a, c) => a + +c.monthly_budget, 0);

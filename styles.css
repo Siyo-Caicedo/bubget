@@ -298,3 +298,34 @@ svg.li { display: block; flex: none; }
 .pbox .pl b { color: var(--text); font-weight: 700; }
 .pbox .pbig { font-size: 26px; font-weight: 900; margin-top: 6px; line-height: 1.1; }
 .pbox .track { margin-top: 6px; }
+/* Compact Home (option A) */
+.tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+.tile2 { position: relative; background: var(--card); border-radius: 18px; padding: 10px 12px; box-shadow: var(--shadow); min-width: 0; }
+.tile2 .t-l { font-size: 13px; color: var(--muted); font-weight: 600; }
+.tile2 .t-v { font-size: 24px; font-weight: 850; line-height: 1.15; font-family: var(--num); }
+.tile2 .t-s { font-size: 12px; color: var(--muted); margin-top: 2px; }
+.tile2 .t-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.tile2 .t-hit { position: absolute; inset: 0; background: none; border: 0; border-radius: 18px; z-index: 0; }
+.tile2 .circ { position: relative; z-index: 1; }
+.circ.sm { width: 32px; height: 32px; }
+.circ.sm svg { width: 16px; height: 16px; }
+.fold-body { padding: 4px 14px; margin-top: -4px; }
+.card.fold { padding-top: 4px; padding-bottom: 4px; }
+.card.fold.open { padding-bottom: 10px; }
+.fold-h { display: flex; align-items: center; gap: 8px; }
+.fold-hit { flex: 1; display: flex; align-items: center; gap: 10px; background: none; border: 0; color: inherit; padding: 10px 0; font-size: 16px; font-weight: 750; text-align: left; min-width: 0; }
+.fold-hit b { font-weight: 800; }
+.chev-sm { color: var(--muted); font-size: 13px; }
+.card.lfy { padding-top: 10px; padding-bottom: 10px; }
+.card.lfy h2 { margin-bottom: 4px; }
+.lfy-row { display: flex; align-items: center; gap: 8px; padding: 7px 0; border-top: 1px solid var(--line); }
+.lfy-row .av { width: 24px; height: 24px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; color: #fff; font-weight: 800; flex: none; }
+.lfy-row .lfy-n { font-weight: 700; }
+.lfy-row .lfy-f { flex: 1; min-width: 0; font-size: 12px; color: var(--muted); text-align: right; }
+.lfy-row b { font-size: 17px; }
+.who-tabs { margin-bottom: 10px; }
+.who-tabs button { flex: 1; }
+.fold-body .o-row { display: flex; align-items: center; gap: 10px; padding: 6px 0; font-size: 15px; }
+.fold-body .o-row + .o-row { border-top: 1px solid var(--line); }
+.fold-hit .grow { white-space: nowrap; }
+.fold-hit .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }

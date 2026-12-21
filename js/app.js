@@ -78,7 +78,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '14';
+const APP_VERSION = '15';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -205,24 +205,21 @@ const FREQ = { week: 52 / 12, fortnight: 26 / 12, month: 1 };
 const salaryOf = name => { const r = (S.salaries || []).find(x => x.person.toLowerCase() === name.toLowerCase()); return r ? { ...r, monthly: +r.amount * (FREQ[r.freq] || 1) } : null; };
 // Personal spending is each person's own money, so it isn't part of the shared bills.
 const isPersonalCat = c => /^personal$/i.test(c.name) || (c.parent_id && /^personal$/i.test(catById(c.parent_id)?.name || ''));
-function salaryCard(M) {
+const personalSpent = (name, month) => -sum(S.txns.filter(t => t.personal_of && t.personal_of.toLowerCase() === name.toLowerCase() && t.date.startsWith(month)), t => t.amount);
+function leftForYouCard(M) {
   const { people } = putInByPerson(M);
   const personal = sum(S.categories.filter(c => c.kind === 'spend' && isPersonalCat(c)), c => c.monthly_budget);
   const share = Math.max(0, M.budget - personal) / 2;
-  const box = (n, i) => {
-    const sal = salaryOf(n);
-    const left = sal ? sal.monthly - share : 0;
-    return `<div class="pbox"><div class="pn"><span class="av" style="background:${i ? 'var(--accent2)' : 'var(--accent)'}">${esc(n[0] || '?')}</span><span class="ellip">${esc(n)}</span></div>
-      ${sal ? `<div class="pl"><span>Salary</span><b class="num">${money(sal.monthly)}/mo</b></div>
-      <div class="pl"><span>Bills</span><b class="num">−${money(share)}</b></div>
-      <div class="pbig num ${left >= 0 ? 'c-good' : 'c-bad'}">${left >= 0 ? money(left) : '−' + money(-left)}</div>
-      <div class="pl"><span>${left >= 0 ? 'left for you' : 'short each month'}</span></div>
-      <div class="track">${bar('sal-' + i, sal.monthly > 0 ? Math.max(0, left) / sal.monthly * 100 : 0, 'b-good')}</div>`
-      : `<button class="link" data-act="salaries" style="margin-top:6px">Add salary</button>`}</div>`;
+  const row = (n, i) => {
+    const sal = salaryOf(n), own = personalSpent(n, S.month);
+    const left = sal ? sal.monthly - share - own : null;
+    return `<div class="lfy-row"><span class="av" style="background:${i ? 'var(--accent2)' : 'var(--accent)'}">${esc(n[0] || '?')}</span><span class="lfy-n">${esc(n)}</span>
+      ${sal ? `<span class="lfy-f ellip">${money(sal.monthly)} − ${money(share)}${own ? ` − ${money(own)} own` : ''}</span><b class="num ${left >= 0 ? 'c-good' : 'c-bad'}">${left >= 0 ? money(left) : '−' + money(-left)}</b>`
+        : `<span class="lfy-f"></span><button class="link" data-act="salaries">Add salary</button>`}</div>`;
   };
-  return `<div class="card"><h2 class="cat-head"><span>Left for each of you</span>${circ('pencil', 'Edit salaries', 'data-act="salaries"')}</h2>
-    <div class="two">${people.map(box).join('')}</div>
-    <div class="small muted" style="margin-top:8px">Bills = ${money(M.budget)} budget${personal ? ` minus Personal ${money(personal)}` : ''}, split 50/50.</div></div>`;
+  return `<div class="card lfy"><h2 class="cat-head"><span>Left for you</span>${circ('pencil', 'Edit salaries', 'data-act="salaries"', 'sm')}</h2>
+    ${people.map(row).join('')}
+    <div class="small muted" style="margin-top:4px">Salary − half of the ${money(M.budget - personal)} bills (Personal left out) − your own spending.</div></div>`;
 }
 function openSalaries() {
   const { people } = putInByPerson(monthSummary(S.month));
@@ -258,7 +255,8 @@ function putInByPerson(M) {
 }
 
 function monthSummary(month) {
-  const tx = S.txns.filter(t => t.date.startsWith(month));
+  // Personal entries (personal_of set) never count toward the shared budget.
+  const tx = S.txns.filter(t => t.date.startsWith(month) && !t.personal_of);
   const spendCats = S.categories.filter(c => c.kind === 'spend');
   const pace = paceFor(month);
   const cats = spendCats.map(c => {
@@ -514,67 +512,62 @@ function homeHTML() {
   </div>
   ${unsorted ? `<button class="nudge" data-act="unsorted"><span style="font-size:24px">🧐</span><span>${unsorted} need${unsorted === 1 ? 's' : ''} a category</span><span class="go">Sort ›</span></button>` : ''}
   ${(() => {
+    // Two small tiles: money in, and the bills paid from personal accounts.
     const { people, got } = putInByPerson(M);
-    const other = M.income - sum(people, got);
-    return `<div class="card money-in"><div class="mi-head"><span class="label">Money in</span><span class="value c-good">${count('h-in', M.income)}</span></div>
-      ${people.map(n => `<div class="mi-row"><span>${esc(n)}</span><span class="num">${money(got(n))}</span></div>`).join('')}
-      ${other >= 0.5 ? `<div class="mi-row muted"><span>Other</span><span class="num">${money(other)}</span></div>` : ''}</div>`;
-  })()}
-  ${salaryCard(M)}
-  ${(() => {
-    const oc = outsideCats(); if (!oc.length) return '';
-    const paid = outsidePaid(S.month), total = sum(oc, c => c.monthly_budget);
+    const oc = outsideCats(), paid = outsidePaid(S.month), total = sum(oc, c => c.monthly_budget);
     const when = paid.length ? new Date(paid[0].date + 'T00:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : '';
-    return `<div class="card outside"><h2 class="o-head"><span>${paid.length ? ICONS.svgIcon('check', 18, 'var(--good)', 2.6) : ICONS.svgIcon('landmark', 18, 'var(--accent)')} Paid from personal accounts</span><span class="num">${money(total)}</span></h2>
-      ${oc.map(c => `<div class="o-row"><span class="tile" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, 18)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}
-      ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span>${circ('rotate-ccw', 'Undo', 'data-act="outside-undo"')}</div>`
-        : `<div class="o-done"><span class="grow muted">Not ticked for ${esc(monthName(S.month, true))} yet</span>${circ('check', 'Mark all as paid', 'data-act="outside-paid"')}</div>`}</div>`;
+    return `<div class="tiles">
+      <div class="tile2"><div class="t-l">Money in</div><div class="t-v c-good">${count('h-in', M.income)}</div>
+        <div class="t-s ellip">${people.map(n => `${esc(n)} ${money(got(n))}`).join(' · ')}</div></div>
+      ${oc.length ? `<div class="tile2"><button class="t-hit" data-act="toggle-outside" aria-label="Show bills paid outside"></button><div class="t-l">Paid outside ${S.showOutside ? '▾' : '▸'}</div><div class="t-v">${money(total)}</div>
+        <div class="t-s t-row"><span class="${paid.length ? 'c-good' : ''}">${paid.length ? `✓ Paid ${esc(when)}` : `${oc.length} bills`}</span>${paid.length ? circ('rotate-ccw', 'Undo', 'data-act="outside-undo"', 'sm') : circ('check', 'Mark all as paid', 'data-act="outside-paid"', 'sm')}</div></div>` : ''}
+    </div>
+    ${oc.length && S.showOutside ? `<div class="card fold-body">${oc.map(c => `<div class="o-row"><span class="tile" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, 16)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}</div>` : ''}`;
   })()}
-  ${S.editBudgets ? budgetEditor() : `<div class="card"><h2 class="cat-head"><span>Categories</span>${circ('pencil', 'Edit budgets', 'data-act="edit-budgets"')}</h2>
-    ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
+  ${leftForYouCard(M)}
+  ${S.editBudgets ? budgetEditor() : `<div class="card fold ${S.catsOpen ? 'open' : ''}">
+    <div class="fold-h"><button class="fold-hit" data-act="toggle-cats">${ICONS.svgIcon('layout-grid', 18, 'var(--accent)')}<span class="grow">Categories</span>
+      <b class="num ${left < 0 ? 'c-bad' : ''}">${left >= 0 ? money(left) + ' left' : money(-left) + ' over'}</b><span class="chev-sm">${S.catsOpen ? '▾' : '▸'}</span></button>
+      ${S.catsOpen ? circ('pencil', 'Edit budgets', 'data-act="edit-budgets"', 'sm') : ''}</div>
+    ${S.catsOpen ? `${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
         <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
-    ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">${ico('❓', 'var(--warn)')}</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}
+    ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">${ico('❓', 'var(--warn)')}</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}` : ''}
   </div>`}
-  ${M.budget > 0 ? (() => {
-    const each = M.budget / 2;
-    const expected = sum(S.categories.filter(c => c.kind === 'income'), c => c.monthly_budget);
-    const gap = expected - M.budget;
-    const { people, got } = putInByPerson(M);
-    return `<div class="card"><h2>Money put in · ${esc(monthName(S.month, true))}</h2>
-      ${people.map(n => { const g = got(n), pct = g / each * 100; return `<div class="bvs"><div class="top"><span>${esc(n)}</span>
-        <span class="num">${money(g, true)} <span class="muted small">of ${money(each, true)}</span></span></div>
-        <div class="track">${bar('put-' + n, pct, g >= each ? 'b-good' : 'b-none')}</div>
-        <div class="small ${g >= each ? 'c-good' : 'muted'}" style="margin-top:4px">${g >= each ? '✅ All in' : `${money(each - g, true)} still to go`}</div></div>`; }).join('')}
-      <div class="small muted" style="margin-top:10px">Target is half each of the ${money(M.budget, true)} monthly budget.${expected > 0 ? (gap >= 0 ? ` You expect ${money(expected)} in, leaving <b class="c-good">${money(gap, true)}</b> spare.` : ` That's <b class="c-bad">${money(-gap, true)} more</b> than the ${money(expected)} you expect in.`) : ''}
-      Counts money coming in from accounts named in Settings → Names for bank accounts.</div></div>`;
-  })() : ''}
-  <div class="card"><h2>Who paid what · ${esc(monthName(S.month, true))}</h2>
-    <div class="people">
+  <div class="card fold ${S.whoOpen ? 'open' : ''}"><div class="fold-h"><button class="fold-hit" data-act="toggle-who">${ICONS.svgIcon('handshake', 18, 'var(--accent)')}<span class="grow">Who paid what</span>
+    <span class="small muted">${S.partner ? (Math.abs(bal) < 0.5 ? 'All square' : bal > 0 ? `${esc(S.partner.display_name)} owes you ${money(bal, true)}` : `You owe ${money(-bal, true)}`) : ''}</span><span class="chev-sm">${S.whoOpen ? '▾' : '▸'}</span></button></div>
+    ${S.whoOpen ? `<div class="people">
       ${[S.me, S.partner].filter(Boolean).map(m => `<div class="person"><div class="small muted">${esc(m.display_name)}</div><div class="value num">${money(M.byPerson[m.user_id] || 0)}</div></div>`).join('')}
       <div class="person"><div class="small muted">Joint</div><div class="value num">${money(M.byPerson.joint || 0)}</div></div>
     </div>
     ${S.partner ? `<div class="owe">${Math.abs(bal) < 0.5 ? '<span>🤝 You\'re all square</span>' :
       `<span class="grow">${bal > 0 ? `💸 <b>${esc(S.partner.display_name)}</b> owes you <b class="num">${money(bal, true)}</b>` : `💸 You owe <b>${esc(S.partner.display_name)}</b> <b class="num">${money(-bal, true)}</b>`}</span>
        <button class="btn small secondary" data-act="settle">Settle up</button>`}</div>` :
-      `<div class="owe muted small">Invite your partner from Settings to split costs.</div>`}
+      `<div class="owe muted small">Invite your partner from Settings to split costs.</div>`}` : ''}
   </div>`;
 }
 
 function spendingHTML() {
   const { q, mode } = S.filter;
   const modeCat = mode.startsWith('cat:') ? catById(mode.slice(4)) : null;
-  const chips = [['all', 'All'], ['unsorted', 'To sort', 'circle-help'], ['in', 'In', 'arrow-down-left'], ['joint', 'Joint'], ['mine', S.me.display_name], ...(S.partner ? [['theirs', S.partner.display_name]] : [])];
+  const who = S.filter.who || '';
+  const handN = monthTx().filter(isHandAdded).length;
+  const chips = [['all', 'All'], ['hand', `Added by hand · ${handN}`, 'hand'], ['unsorted', 'To sort', 'circle-help'], ['in', 'In', 'arrow-down-left'], ['joint', 'Joint'], ['mine', S.me.display_name], ...(S.partner ? [['theirs', S.partner.display_name]] : [])];
   if (modeCat) chips.splice(1, 0, [mode, modeCat.name, ICONS.iconName(modeCat.emoji)]);
   return `
   <div class="topbar">${monthSwitch()}${circ('upload', 'Import a bank file', 'data-act="import"')}</div>
+  <div class="seg who-tabs">${[['', 'Shared'], ...putInByPerson(monthSummary(S.month)).people.map(n => [n, n + (/s$/i.test(n) ? "'" : "'s")])].map(([k, l]) => `<button type="button" data-act="who" data-who="${esc(k)}" class="${k === who ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
   <input class="search" type="search" placeholder="🔍 Search" value="${esc(q)}" data-act="search">
   <div class="chips">${chips.map(([k, l, ic]) => `<button class="chip ${mode === k ? 'on' : ''}" data-act="filter" data-mode="${esc(k)}">${ic ? ICONS.svgIcon(ic, 15) : ''}${esc(l)}</button>`).join('')}</div>
   <div id="tx-list">${txListHTML()}</div>`;
 }
 
+// Entries typed in by hand (not from a bank file, not the monthly "paid outside" tick, not a settle-up).
+const isHandAdded = t => t.source === 'manual' && !(t.import_hash || '').startsWith('outside:') && t.split !== 'settle';
+const monthTx = () => { const who = (S.filter.who || '').toLowerCase(); return S.txns.filter(t => t.date.startsWith(S.month) && (who ? (t.personal_of || '').toLowerCase() === who : !t.personal_of)); };
 function txListHTML() {
   const { q, mode } = S.filter;
-  let tx = S.txns.filter(t => t.date.startsWith(S.month));
+  let tx = monthTx();
+  if (mode === 'hand') tx = tx.filter(isHandAdded);
   if (mode === 'unsorted') tx = tx.filter(t => !t.category_id && t.split !== 'settle');
   else if (mode === 'in') tx = tx.filter(t => t.amount > 0);
   else if (mode === 'mine') tx = tx.filter(t => t.paid_by === S.me.user_id);
@@ -597,7 +590,7 @@ function txRow(t, i) {
   const c = catById(t.category_id);
   const settle = t.split === 'settle';
   const who = memberName(t.paid_by);
-  const splitTag = settle ? 'Settle up' : (t.paid_by && t.amount < 0 ? ({ half: '50/50', payer: 'Just theirs', other: 'For partner' }[t.split]) : '');
+  const splitTag = t.personal_of ? (t.private ? '🔒 Personal' : 'Personal') : settle ? 'Settle up' : (t.paid_by && t.amount < 0 ? ({ half: '50/50', payer: 'Just theirs', other: 'For partner' }[t.split]) : '');
   return `<button class="tx ${!c && !settle ? 'unsorted' : ''}" data-act="edit" data-id="${t.id}" style="animation-delay:${Math.min(i, 15) * 25}ms">
     <div class="emoji" style="background:${esc(c?.color || '#94a3b8')}22">${settle ? ico('🤝', 'var(--accent)') : ico(c?.emoji || '❓', c?.color || 'var(--warn)')}</div>
     <div class="grow"><div class="desc ellip">${esc(pretty(t) || c?.name || 'Spending')}</div>
@@ -753,12 +746,16 @@ app.addEventListener('click', e => {
   else if (act === 'settings') openSettings();
   else if (act === 'unsorted') { S.tab = 'spending'; S.filter.mode = 'unsorted'; render(); }
   else if (act === 'salaries') openSalaries();
+  else if (act === 'toggle-cats') { S.catsOpen = !S.catsOpen; render(); }
+  else if (act === 'toggle-who') { S.whoOpen = !S.whoOpen; render(); }
+  else if (act === 'toggle-outside') { S.showOutside = !S.showOutside; render(); }
   else if (act === 'del-cat') confirmDeleteCategory(el.dataset.id);
   else if (act === 'add-cat') { S.catFromHome = true; openCategory(null); }
   else if (act === 'edit-budgets') { S.editBudgets = !S.editBudgets; render(); if (S.editBudgets) document.querySelector('.budget-edit')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   else if (act === 'toggle-group') { S.open ||= new Set(); S.open.has(el.dataset.id) ? S.open.delete(el.dataset.id) : S.open.add(el.dataset.id); render(); }
   else if (act === 'cat') { S.tab = 'spending'; S.filter.mode = 'cat:' + el.dataset.id; render(); scrollTo(0, 0); }
   else if (act === 'filter') { S.filter.mode = el.dataset.mode; render(); }
+  else if (act === 'who') { S.filter.who = el.dataset.who; S.filter.mode = 'all'; render(); }
   else if (act === 'settle') settleUp();
   else if (act === 'goal-new') openGoalSheet(null);
   else if (act === 'goal-edit') openGoalSheet(S.goals.find(g => g.id === el.dataset.id));
@@ -779,7 +776,8 @@ app.addEventListener('input', e => {
 // =====================================================================================
 function openTxSheet(t) {
   const isNew = !t;
-  const d = t ? { ...t } : { amount: 0, description: '', date: todayISO(), category_id: null, paid_by: S.me.user_id, split: 'half', note: '' };
+  const d = t ? { ...t } : { amount: 0, description: '', date: todayISO(), category_id: null, paid_by: S.me.user_id, split: 'half', note: '', personal_of: S.tab === 'spending' && S.filter.who ? S.filter.who : null };
+  const owners = putInByPerson(monthSummary(S.month)).people;
   const settle = d.split === 'settle';
   let dir = d.amount > 0 ? 'in' : 'out';
   const sheet = openSheet(`
@@ -787,9 +785,11 @@ function openTxSheet(t) {
     ${seg('dir', [['out', 'Money out'], ['in', 'Money in']], dir)}
     <input class="amount-input" id="tx-amt" inputmode="decimal" placeholder="$0" value="${d.amount ? Math.abs(d.amount).toFixed(2) : ''}">
     <input id="tx-desc" placeholder="What was it? (optional)" value="${esc(d.description)}">
+    ${settle ? '' : `<label>Whose money?</label>${seg('owner', [['', 'Shared budget'], ...owners.map(n => [n, n + ' only'])], d.personal_of || '')}
+    <div class="small muted" id="owner-note" style="margin:4px 2px 0">${d.personal_of ? 'Personal: kept out of the shared budget.' : 'Counts toward your shared monthly budget.'}</div>`}
     ${settle ? '' : `<label>Category</label>${catGrid(d.category_id)}<div id="rule-ask"></div>`}
-    <label>Who paid?</label>${seg('payer', payerOptions(), d.paid_by ?? '')}
-    <div id="split-wrap" class="${d.paid_by && !settle ? '' : 'hidden'}"><label>Who is it for?</label><div id="split-seg">${seg('split', splitOptions(d.paid_by), d.split)}</div></div>
+    <div id="payer-wrap" class="${d.personal_of ? 'hidden' : ''}"><label>Who paid?</label>${seg('payer', payerOptions(), d.paid_by ?? '')}</div>
+    <div id="split-wrap" class="${d.paid_by && !settle && !d.personal_of ? '' : 'hidden'}"><label>Who is it for?</label><div id="split-seg">${seg('split', splitOptions(d.paid_by), d.split)}</div></div>
     <label>Date</label><input type="date" id="tx-date" value="${d.date}">
     <label>Note</label><input id="tx-note" placeholder="Optional" value="${esc(d.note)}">
     <div class="btn-row"><button class="btn" id="tx-save">${isNew ? 'Add it' : 'Save'}</button></div>
@@ -799,6 +799,12 @@ function openTxSheet(t) {
   });
   const oldCat = d.category_id;
   bindSeg(sheet, 'dir', v => { dir = v; });
+  bindSeg(sheet, 'owner', v => {
+    d.personal_of = v || null;
+    sheet.querySelector('#owner-note').textContent = d.personal_of ? 'Personal: kept out of the shared budget.' : 'Counts toward your shared monthly budget.';
+    sheet.querySelector('#payer-wrap').classList.toggle('hidden', !!d.personal_of);
+    sheet.querySelector('#split-wrap').classList.toggle('hidden', !!d.personal_of || !d.paid_by || settle);
+  });
   bindSeg(sheet, 'payer', v => {
     d.paid_by = v || null;
     sheet.querySelector('#split-wrap').classList.toggle('hidden', !d.paid_by || settle);
@@ -827,7 +833,12 @@ function openTxSheet(t) {
       date: sheet.querySelector('#tx-date').value || todayISO(),
       note: sheet.querySelector('#tx-note').value.trim(),
       category_id: d.category_id, paid_by: d.paid_by, split: settle ? 'settle' : d.split,
+      personal_of: settle ? null : (d.personal_of || null),
     };
+    // Your own personal entries stay private unless you've chosen to share them (Settings).
+    const mine = row.personal_of && row.personal_of.toLowerCase() === (S.me.display_name || '').toLowerCase();
+    row.private = !!(mine && !S.me.share_personal);
+    if (row.personal_of) { row.paid_by = mine ? S.me.user_id : (S.partner && S.partner.display_name.toLowerCase() === row.personal_of.toLowerCase() ? S.partner.user_id : null); row.split = 'payer'; }
     try {
       if (isNew) {
         const { data } = await sb.from('transactions').insert({ ...row, household_id: S.me.household_id, source: 'manual' }).select().single().throwOnError();
@@ -1072,6 +1083,7 @@ function openSettings() {
       <button class="list-btn" id="s-import">📥 Import a bank file<span class="chev">›</span></button>
       <button class="list-btn" id="s-cats">🏷️ Categories &amp; budgets<span class="chev">›</span></button>
       <button class="list-btn" id="s-push">🔔 Weekly summary on this phone<span class="chev">›</span></button>
+      <button class="list-btn" id="s-privacy">${S.me.share_personal ? '👀' : '🙈'} My personal spending: ${S.me.share_personal ? 'shown to ' + esc(S.partner?.display_name || 'partner') : 'hidden'}<span class="chev">›</span></button>
       <button class="list-btn" id="s-nicks">🏷️ Names for bank accounts (${(S.nicknames || []).length})<span class="chev">›</span></button>
       <button class="list-btn" id="s-rules">🪄 Things I've learned (${S.rules.length})<span class="chev">›</span></button>
       <button class="list-btn" id="s-name">🙂 My name: ${esc(S.me.display_name)}<span class="chev">›</span></button>
@@ -1089,6 +1101,15 @@ function openSettings() {
   sheet.querySelector('#s-push').onclick = enablePush;
   sheet.querySelector('#s-rules').onclick = openRules;
   sheet.querySelector('#s-nicks').onclick = openNicknames;
+  sheet.querySelector('#s-privacy').onclick = async () => {
+    const share = !S.me.share_personal;
+    try {
+      await sb.from('members').update({ share_personal: share }).eq('user_id', S.me.user_id).throwOnError();
+      await sb.from('transactions').update({ private: !share }).eq('household_id', S.me.household_id).eq('created_by', S.me.user_id).ilike('personal_of', S.me.display_name).throwOnError();
+      S.me.share_personal = share; await loadAll(); closeSheet(); render();
+      toast(share ? 'Your personal spending is now visible to both of you' : 'Your personal spending is now hidden');
+    } catch (err) { fail(err); }
+  };
   sheet.querySelector('#s-import').onclick = () => { closeSheet(); setTimeout(openImport, 300); };
   sheet.querySelector('#s-backup').onclick = downloadBackup;
   sheet.querySelector('#s-name').onclick = async () => {
