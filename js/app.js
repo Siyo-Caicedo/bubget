@@ -57,6 +57,8 @@ const S = {
   prevN: {}, prevW: {},
 };
 const catById = id => S.categories.find(c => c.id === id);
+const childrenOf = id => S.categories.filter(c => c.parent_id === id);
+const catLabel = c => c ? (c.parent_id && catById(c.parent_id) ? `${catById(c.parent_id).name} › ${c.name}` : c.name) : '';
 const memberName = id => id == null ? 'Joint' : (S.members.find(m => m.user_id === id)?.display_name || 'Someone');
 const kindOf = t => t.split === 'settle' ? 'settle' : (catById(t.category_id)?.kind || (t.amount < 0 ? 'spend' : 'income'));
 
@@ -145,7 +147,7 @@ function paceFor(month) {
   return new Date().getDate() / dim(month);
 }
 function statusOf(spent, budget, pace) {
-  if (budget <= 0) return spent > 0 ? 'bad' : 'good';
+  if (budget <= 0) return 'none';
   const r = spent / budget;
   if (r > 1.0001) return 'bad';
   if (r > pace + 0.08 && r > 0.2) return 'warn';
@@ -159,6 +161,13 @@ function monthSummary(month) {
     const spent = -sum(tx.filter(t => t.category_id === c.id && t.split !== 'settle'), t => t.amount);
     return { ...c, spent, left: c.monthly_budget - spent, status: statusOf(spent, c.monthly_budget, pace) };
   });
+  // Groups: top-level categories with their subcategories rolled up.
+  const groups = cats.filter(c => !c.parent_id || !cats.some(p => p.id === c.parent_id)).map(top => {
+    const children = cats.filter(c => c.parent_id === top.id);
+    const budget = top.monthly_budget + sum(children, c => c.monthly_budget);
+    const spent = top.spent + sum(children, c => c.spent);
+    return { ...top, children, monthly_budget: budget, spent, left: budget - spent, status: statusOf(spent, budget, pace) };
+  });
   const unsortedTx = tx.filter(t => !t.category_id && t.split !== 'settle');
   const unsortedSpent = -sum(unsortedTx.filter(t => t.amount < 0), t => t.amount);
   const budget = sum(spendCats, c => c.monthly_budget);
@@ -166,7 +175,7 @@ function monthSummary(month) {
   const income = sum(tx.filter(t => kindOf(t) === 'income'), t => t.amount);
   const byPerson = {};
   for (const t of tx) if (t.amount < 0 && kindOf(t) === 'spend') byPerson[t.paid_by ?? 'joint'] = (byPerson[t.paid_by ?? 'joint'] || 0) - t.amount;
-  return { tx, cats, unsortedTx, unsortedSpent, budget, spent, income, pace, byPerson, status: statusOf(spent, budget, pace) };
+  return { tx, cats, groups, unsortedTx, unsortedSpent, budget, spent, income, pace, byPerson, status: statusOf(spent, budget, pace) };
 }
 // Positive => partner owes me.
 function balance() {
@@ -266,10 +275,16 @@ const splitOptions = (payer) => {
   const other = payer === S.me.user_id ? (S.partner?.display_name || 'partner') : S.me.display_name;
   return [['half', 'Shared 50/50'], ['payer', 'Just theirs'], ['other', `For ${other}`]];
 };
-const catGrid = (selected, kinds = ['spend', 'income', 'ignore']) =>
-  `<div class="cat-grid">${S.categories.filter(c => kinds.includes(c.kind)).map(c => `
-    <button type="button" class="cat-pick ${c.id === selected ? 'on' : ''}" data-cat="${c.id}">
-      <span class="e">${esc(c.emoji)}</span><span>${esc(c.name)}</span></button>`).join('')}</div>`;
+const pick = (c, selected) => `<button type="button" class="cat-pick ${c.id === selected ? 'on' : ''}" data-cat="${c.id}">
+      <span class="e">${esc(c.emoji)}</span><span>${esc(c.name)}</span></button>`;
+const catGrid = (selected, kinds = ['spend', 'income', 'ignore']) => {
+  const tops = S.categories.filter(c => kinds.includes(c.kind) && !(c.parent_id && catById(c.parent_id)));
+  const singles = tops.filter(c => !childrenOf(c.id).length);
+  const groups = tops.filter(c => childrenOf(c.id).length);
+  return `<div class="cat-wrap"><div class="cat-grid">${singles.map(c => pick(c, selected)).join('')}</div>
+    ${groups.map(g => `<div class="cat-group"><div class="cat-group-h">${esc(g.emoji)} ${esc(g.name)}</div>
+      <div class="cat-grid">${childrenOf(g.id).map(c => pick(c, selected)).join('')}${pick({ ...g, emoji: '…', name: 'Other ' + g.name }, selected)}</div></div>`).join('')}</div>`;
+};
 
 // =====================================================================================
 // Screens
@@ -372,7 +387,15 @@ function homeHTML() {
   const pctUsed = M.budget > 0 ? M.spent / M.budget * 100 : 0;
   const bal = balance();
   const unsorted = M.unsortedTx.length;
-  const cats = M.cats.filter(c => c.monthly_budget > 0 || c.spent !== 0).sort((a, b) => (b.spent / (b.monthly_budget || 1)) - (a.spent / (a.monthly_budget || 1)));
+  const cats = M.groups.filter(c => c.monthly_budget > 0 || c.spent !== 0).sort((a, b) => (a.sort - b.sort) || a.name.localeCompare(b.name));
+  const catRow = (c, child = false) => `
+      <button class="cat-row ${child ? 'child' : ''}" data-act="${c.children?.length ? 'toggle-group' : 'cat'}" data-id="${c.id}">
+        <div class="emoji" style="background:${esc(c.color)}22">${esc(c.emoji)}</div>
+        <div class="grow"><div class="row"><span class="name grow ellip">${esc(c.name)}${c.children?.length ? ` <span class="chev-sm">${S.open?.has(c.id) ? '▾' : '▸'}</span>` : ''}</span>
+          <span class="amt ${c.left < 0 && c.monthly_budget > 0 ? 'c-bad' : ''}">${c.monthly_budget > 0 ? (c.left >= 0 ? `${money(c.left)} left` : `${money(-c.left)} over`) : money(c.spent)}
+          <small>${money(c.spent)}${c.monthly_budget > 0 ? ` of ${money(c.monthly_budget)}` : ' spent'}</small></span></div>
+          <div class="track">${bar('c-' + c.id, c.monthly_budget > 0 ? c.spent / c.monthly_budget * 100 : (c.spent > 0 ? 100 : 0), 'b-' + c.status)}</div></div>
+      </button>`;
 
   return `
   <div class="topbar">${monthSwitch()}<button data-act="settings" aria-label="Settings">${avatar(S.me)}</button></div>
@@ -390,16 +413,18 @@ function homeHTML() {
     <button class="stat" data-act="import" style="text-align:left"><div class="label">Bank file</div><div class="value" style="color:var(--accent)">⬆️ Import</div></button>
   </div>
   <div class="card"><h2>Categories</h2>
-    ${cats.map(c => `
-      <button class="cat-row" data-act="cat" data-id="${c.id}">
-        <div class="emoji" style="background:${esc(c.color)}22">${esc(c.emoji)}</div>
-        <div class="grow"><div class="row"><span class="name grow ellip">${esc(c.name)}</span>
-          <span class="amt ${c.left < 0 ? 'c-bad' : ''}">${c.monthly_budget > 0 ? (c.left >= 0 ? `${money(c.left)} left` : `${money(-c.left)} over`) : money(c.spent)}
-          <small>${money(c.spent)}${c.monthly_budget > 0 ? ` of ${money(c.monthly_budget)}` : ' spent'}</small></span></div>
-          <div class="track">${bar('c-' + c.id, c.monthly_budget > 0 ? c.spent / c.monthly_budget * 100 : (c.spent > 0 ? 100 : 0), 'b-' + c.status)}</div></div>
-      </button>`).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
+    ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
+        <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
     ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">❓</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}
   </div>
+  ${M.budget > 0 ? (() => {
+    const each = M.budget / 2;
+    const expected = sum(S.categories.filter(c => c.kind === 'income'), c => c.monthly_budget);
+    const gap = expected - M.budget;
+    return `<div class="card"><h2>Each put in this month</h2>
+      <div class="people">${[S.me, S.partner || { display_name: 'Partner' }].map(m => `<div class="person"><div class="small muted">${esc(m.display_name)}</div><div class="value num">${money(each, true)}</div></div>`).join('')}</div>
+      <div class="small muted" style="margin-top:10px">Half each of the ${money(M.budget, true)} monthly budget.${expected > 0 ? (gap >= 0 ? ` You expect ${money(expected)} in, leaving <b class="c-good">${money(gap, true)}</b> spare.` : ` That's <b class="c-bad">${money(-gap, true)} more</b> than the ${money(expected)} you expect in.`) : ''}</div></div>`;
+  })() : ''}
   <div class="card"><h2>Who paid what · ${esc(monthName(S.month, true))}</h2>
     <div class="people">
       ${[S.me, S.partner].filter(Boolean).map(m => `<div class="person"><div class="small muted">${esc(m.display_name)}</div><div class="value num">${money(M.byPerson[m.user_id] || 0)}</div></div>`).join('')}
@@ -432,7 +457,7 @@ function txListHTML() {
   else if (mode === 'mine') tx = tx.filter(t => t.paid_by === S.me.user_id);
   else if (mode === 'theirs') tx = tx.filter(t => S.partner && t.paid_by === S.partner.user_id);
   else if (mode === 'joint') tx = tx.filter(t => !t.paid_by);
-  else if (mode.startsWith('cat:')) tx = tx.filter(t => t.category_id === mode.slice(4));
+  else if (mode.startsWith('cat:')) { const ids = [mode.slice(4), ...childrenOf(mode.slice(4)).map(c => c.id)]; tx = tx.filter(t => ids.includes(t.category_id)); }
   if (q) { const ql = q.toLowerCase(); tx = tx.filter(t => (t.description + ' ' + t.note + ' ' + (catById(t.category_id)?.name || '')).toLowerCase().includes(ql) || String(Math.abs(t.amount)).includes(ql)); }
   const groups = new Map();
   for (const t of tx) { if (!groups.has(t.date)) groups.set(t.date, []); groups.get(t.date).push(t); }
@@ -453,7 +478,7 @@ function txRow(t, i) {
   return `<button class="tx ${!c && !settle ? 'unsorted' : ''}" data-act="edit" data-id="${t.id}" style="animation-delay:${Math.min(i, 15) * 25}ms">
     <div class="emoji" style="background:${esc(c?.color || '#94a3b8')}22">${settle ? '🤝' : esc(c?.emoji || '❓')}</div>
     <div class="grow"><div class="desc ellip">${esc(pretty(t) || c?.name || 'Spending')}</div>
-      <div class="meta ellip">${esc(c?.name || (settle ? 'Paying back' : 'Tap to choose a category'))} · ${esc(who)}${splitTag ? ` <span class="tag">${esc(splitTag)}</span>` : ''}</div></div>
+      <div class="meta ellip">${esc(catLabel(c) || (settle ? 'Paying back' : 'Tap to choose a category'))} · ${esc(who)}${splitTag ? ` <span class="tag">${esc(splitTag)}</span>` : ''}</div></div>
     <div class="amt num ${t.amount > 0 ? 'in' : ''}">${t.amount > 0 ? '+' : ''}${money(Math.abs(t.amount), true)}</div></button>`;
 }
 
@@ -487,10 +512,10 @@ function goalsHTML() {
 
 function chartsHTML() {
   const M = monthSummary(S.month);
-  const rows = M.cats.filter(c => c.monthly_budget > 0 || c.spent > 0);
+  const rows = M.groups.filter(c => c.monthly_budget > 0 || c.spent > 0);
   const scale = Math.max(1, ...rows.map(c => Math.max(c.monthly_budget, c.spent)));
   // donut
-  const parts = M.cats.filter(c => c.spent > 0).sort((a, b) => b.spent - a.spent);
+  const parts = M.groups.filter(c => c.spent > 0).sort((a, b) => b.spent - a.spent);
   if (M.unsortedSpent > 0) parts.push({ id: 'unsorted', name: 'Not sorted', emoji: '❓', color: '#94a3b8', spent: M.unsortedSpent });
   const top = parts.slice(0, 6);
   const rest = sum(parts.slice(6), c => c.spent);
@@ -552,6 +577,7 @@ app.addEventListener('click', e => {
   else if (act === 'import') openImport();
   else if (act === 'settings') openSettings();
   else if (act === 'unsorted') { S.tab = 'spending'; S.filter.mode = 'unsorted'; render(); }
+  else if (act === 'toggle-group') { S.open ||= new Set(); S.open.has(el.dataset.id) ? S.open.delete(el.dataset.id) : S.open.add(el.dataset.id); render(); }
   else if (act === 'cat') { S.tab = 'spending'; S.filter.mode = 'cat:' + el.dataset.id; render(); scrollTo(0, 0); }
   else if (act === 'filter') { S.filter.mode = el.dataset.mode; render(); }
   else if (act === 'settle') settleUp();
@@ -600,7 +626,7 @@ function openTxSheet(t) {
     if (d.paid_by) { sheet.querySelector('#split-seg').innerHTML = seg('split', splitOptions(d.paid_by), d.split); bindSeg(sheet, 'split', x => { d.split = x; }); }
   });
   bindSeg(sheet, 'split', v => { d.split = v; });
-  sheet.querySelector('.cat-grid')?.addEventListener('click', async e => {
+  sheet.querySelector('.cat-wrap')?.addEventListener('click', async e => {
     const b = e.target.closest('[data-cat]'); if (!b) return;
     sheet.querySelectorAll('.cat-pick').forEach(x => x.classList.toggle('on', x === b));
     d.category_id = b.dataset.cat;
@@ -895,9 +921,10 @@ function openCategories() {
   const kinds = { spend: '', income: ' · money in', ignore: ' · not counted' };
   const sheet = openSheet(`<h3>Categories &amp; budgets</h3>
     <p class="muted small" style="margin-top:-6px">Monthly budget total: <b>${money(M.budget)}</b>. Tap one to change it.</p>
-    <div class="card" style="padding:4px 14px">${S.categories.map(c => `
-      <button class="list-btn" data-id="${c.id}"><span class="emoji" style="width:36px;height:36px;font-size:18px;background:${esc(c.color)}22">${esc(c.emoji)}</span>
-      <span class="grow">${esc(c.name)}<span class="small muted">${kinds[c.kind]}</span></span><b class="num">${c.kind === 'spend' ? money(c.monthly_budget) : ''}</b><span class="chev">›</span></button>`).join('')}</div>
+    <div class="card" style="padding:4px 14px">${S.categories.filter(c => !(c.parent_id && catById(c.parent_id))).flatMap(c => [c, ...childrenOf(c.id)]).map(c => {
+      const kids = childrenOf(c.id), tot = c.monthly_budget + sum(kids, k => k.monthly_budget);
+      return `<button class="list-btn" data-id="${c.id}" style="${c.parent_id ? 'padding-left:28px' : ''}"><span class="emoji" style="width:36px;height:36px;font-size:18px;background:${esc(c.color)}22">${esc(c.emoji)}</span>
+      <span class="grow">${esc(c.name)}<span class="small muted">${kinds[c.kind]}${kids.length ? ` · ${kids.length} inside` : ''}</span></span><b class="num">${c.kind === 'spend' ? money(tot) : c.kind === 'income' && c.monthly_budget ? money(c.monthly_budget) : ''}</b><span class="chev">›</span></button>`; }).join('')}</div>
     <button class="btn" id="c-new">＋ Add category</button>`);
   sheet.querySelector('.card').onclick = e => { const b = e.target.closest('[data-id]'); if (b) openCategory(catById(b.dataset.id)); };
   sheet.querySelector('#c-new').onclick = () => openCategory(null);
@@ -910,17 +937,19 @@ function openCategory(c) {
     <div class="row"><input id="c-emoji" value="${esc(d.emoji)}" style="width:70px;text-align:center;font-size:26px;flex:none" maxlength="4">
       <input id="c-name" placeholder="Name" value="${esc(d.name)}"></div>
     <label>Type</label>${seg('kind', [['spend', 'Spending'], ['income', 'Money in'], ['ignore', 'Don\'t count']], d.kind)}
-    <div id="c-budget-wrap" class="${d.kind === 'spend' ? '' : 'hidden'}"><label>Monthly budget</label><input id="c-budget" inputmode="decimal" value="${d.monthly_budget || ''}" placeholder="$0"></div>
+    <div id="c-budget-wrap" class="${d.kind === 'ignore' ? 'hidden' : ''}"><label id="c-budget-l">${d.kind === 'income' ? 'Expected each month' : 'Monthly budget'}</label><input id="c-budget" inputmode="decimal" value="${d.monthly_budget || ''}" placeholder="$0"></div>
+    ${c && childrenOf(c.id).length ? `<div class="small muted" style="margin:6px 2px">Its ${childrenOf(c.id).length} subcategories add ${money(sum(childrenOf(c.id), k => k.monthly_budget))} on top.</div>` : `<label>Put it inside (optional)</label><select id="c-parent"><option value="">— no group —</option>${S.categories.filter(p => !p.parent_id && (!c || p.id !== c.id) && p.kind === d.kind).map(p => `<option value="${p.id}" ${p.id === d.parent_id ? 'selected' : ''}>${esc(p.emoji)} ${esc(p.name)}</option>`).join('')}</select>`}
     <label>Colour</label><div class="row" style="flex-wrap:wrap;gap:8px" id="c-colors">${PALETTE.map(p => `<button type="button" data-c="${p}" style="width:34px;height:34px;border-radius:50%;background:${p};outline:${p === d.color ? '3px solid var(--text)' : 'none'};outline-offset:2px"></button>`).join('')}</div>
     <div class="btn-row"><button class="btn" id="c-save">${isNew ? 'Add' : 'Save'}</button></div>
     ${isNew ? '' : '<div class="btn-row"><button class="btn danger" id="c-del">Delete category</button></div>'}`);
-  bindSeg(sheet, 'kind', v => { d.kind = v; sheet.querySelector('#c-budget-wrap').classList.toggle('hidden', v !== 'spend'); });
+  bindSeg(sheet, 'kind', v => { d.kind = v; sheet.querySelector('#c-budget-wrap').classList.toggle('hidden', v === 'ignore'); sheet.querySelector('#c-budget-l').textContent = v === 'income' ? 'Expected each month' : 'Monthly budget'; });
   sheet.querySelector('#c-colors').onclick = e => {
     const b = e.target.closest('[data-c]'); if (!b) return; d.color = b.dataset.c;
     sheet.querySelectorAll('#c-colors button').forEach(x => { x.style.outline = x === b ? '3px solid var(--text)' : 'none'; });
   };
   sheet.querySelector('#c-save').onclick = async () => {
-    const row = { name: sheet.querySelector('#c-name').value.trim(), emoji: sheet.querySelector('#c-emoji').value.trim() || '🏷️', color: d.color, kind: d.kind, monthly_budget: d.kind === 'spend' ? (IMP.parseAmount(sheet.querySelector('#c-budget').value) || 0) : 0 };
+    const row = { name: sheet.querySelector('#c-name').value.trim(), emoji: sheet.querySelector('#c-emoji').value.trim() || '🏷️', color: d.color, kind: d.kind, monthly_budget: d.kind !== 'ignore' ? (IMP.parseAmount(sheet.querySelector('#c-budget').value) || 0) : 0 };
+    const par = sheet.querySelector('#c-parent'); if (par) row.parent_id = par.value || null;
     if (!row.name) return toast('Give it a name');
     try {
       if (isNew) await sb.from('categories').insert({ ...row, household_id: S.me.household_id, sort: 150 }).throwOnError();

@@ -1,5 +1,5 @@
 // Bubget service worker: offline app shell + weekly summary notifications.
-const VERSION = 'bubget-v2';
+const VERSION = 'bubget-v3';
 const SHELL = ['./', 'index.html', 'styles.css', 'config.js', 'js/app.js', 'js/importer.js', 'vendor/supabase.js',
   'manifest.webmanifest', 'icons/icon-192.png', 'icons/apple-touch-icon.png'];
 
