@@ -70,9 +70,28 @@ function applyTheme() {
 }
 applyTheme();
 
+// ---------- updates ----------
+// An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
+// Each time the app opens or comes back, ask the server which version is live and reload if it differs.
+const APP_VERSION = '6';
+async function checkForUpdate() {
+  try {
+    const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
+    if (!live || live === APP_VERSION) return;
+    const tried = sessionStorage.getItem('bubget-update');
+    if (tried === live) return; // already reloaded once for this version; don't loop
+    sessionStorage.setItem('bubget-update', live);
+    const reg = await navigator.serviceWorker?.getRegistration();
+    await reg?.update().catch(() => {});
+    location.reload();
+  } catch { /* offline: keep going */ }
+}
+
 // ---------- boot ----------------------------------------------------------------------
 async function boot() {
-  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).catch(() => {});
+  checkForUpdate();
+  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
   if (!configured) return renderNotConfigured();
   const { data: { session } } = await sb.auth.getSession();
   S.user = session?.user || null;
@@ -915,7 +934,8 @@ function openSettings() {
       <button class="list-btn" id="s-backup">💾 Download a backup<span class="chev">›</span></button>
     </div>
     ${standalone ? '' : `<div class="small muted" style="margin:6px 4px 12px">Tip: on iPhone tap Share → <b>Add to Home Screen</b> so Bubget opens like an app (needed for notifications).</div>`}
-    <button class="btn secondary" id="s-out">Sign out</button>`);
+    <button class="btn secondary" id="s-out">Sign out</button>
+    <p class="small muted" style="text-align:center">Bubget version ${APP_VERSION}</p>`);
   bindSeg(sheet, 'theme', v => { localStorage.setItem('bubget-theme', v); applyTheme(); });
   sheet.querySelector('#s-share')?.addEventListener('click', () => {
     const text = `Join our budget on Bubget: ${location.origin + location.pathname} . Code: ${S.household.invite_code}`;
