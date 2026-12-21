@@ -73,7 +73,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '8';
+const APP_VERSION = '9';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -150,7 +150,8 @@ async function loadAll() {
 
 let liveTimer;
 function subscribeLive() {
-  const reload = () => { clearTimeout(liveTimer); liveTimer = setTimeout(async () => { try { await loadAll(); render(); } catch (e) { console.warn(e); } }, 700); };
+  // Don't redraw while someone is typing a budget on Home (it would steal the cursor); try again shortly.
+  const reload = () => { clearTimeout(liveTimer); liveTimer = setTimeout(async () => { if (document.activeElement?.matches?.('[data-budget]')) return reload(); try { await loadAll(); render(); } catch (e) { console.warn(e); } }, 700); };
   const ch = sb.channel('household-changes');
   ['transactions', 'categories', 'goals', 'rules', 'nicknames'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: `household_id=eq.${S.me.household_id}` }, reload));
@@ -481,11 +482,11 @@ function homeHTML() {
       ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span><button class="link" data-act="outside-undo">Undo</button></div>`
         : `<button class="btn o-btn" data-act="outside-paid">✓ Mark all ${oc.length} as paid</button>`}</div>`;
   })()}
-  <div class="card"><h2>Categories</h2>
+  ${S.editBudgets ? budgetEditor() : `<div class="card"><h2 class="cat-head"><span>Categories</span><button class="link" data-act="edit-budgets">✏️ Edit budgets</button></h2>
     ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
         <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
     ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">❓</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}
-  </div>
+  </div>`}
   ${M.budget > 0 ? (() => {
     const each = M.budget / 2;
     const expected = sum(S.categories.filter(c => c.kind === 'income'), c => c.monthly_budget);
@@ -640,6 +641,41 @@ function donutSVG(parts, total) {
   return `<svg viewBox="0 0 150 150" width="150" height="150">${out}</svg>`;
 }
 
+// Edit every monthly budget straight from Home. Each box saves as soon as you leave it.
+function budgetEditor() {
+  const spend = S.categories.filter(c => c.kind === 'spend');
+  const tops = spend.filter(c => !c.parent_id || !spend.some(p => p.id === c.parent_id));
+  const input = (c, label) => `<label class="be-row"><span class="be-emoji">${esc(c.emoji)}</span><span class="grow ellip">${esc(label ?? c.name)}</span>
+    <span class="be-box">$<input data-budget="${c.id}" inputmode="decimal" enterkeyhint="next" value="${c.monthly_budget ? +c.monthly_budget.toFixed(2) : ''}" placeholder="0"></span></label>`;
+  const groupTotal = g => g.monthly_budget + sum(childrenOf(g.id).filter(k => k.kind === 'spend'), k => k.monthly_budget);
+  return `<div class="card budget-edit"><h2 class="cat-head"><span>Monthly budgets</span><button class="btn small" data-act="edit-budgets">Done</button></h2>
+    <div class="small muted" style="margin:-2px 0 8px">Tap an amount to change it. It saves straight away and applies to every month.</div>
+    ${tops.map(g => { const kids = childrenOf(g.id).filter(k => k.kind === 'spend');
+      if (!kids.length) return input(g);
+      return `<div class="be-group"><div class="be-gh"><span>${esc(g.emoji)} ${esc(g.name)}</span><span class="num" data-gtotal="${g.id}">${money(groupTotal(g))}</span></div>
+        ${kids.map(k => input(k)).join('')}${g.monthly_budget ? input(g, 'Other ' + g.name) : ''}</div>`; }).join('')}
+    <div class="be-total"><span>Total each month</span><span class="num" id="be-total">${money(sum(spend, c => c.monthly_budget))}</span></div></div>`;
+}
+app.addEventListener('change', async e => {
+  const inp = e.target.closest('[data-budget]'); if (!inp) return;
+  const c = S.categories.find(x => x.id === inp.dataset.budget); if (!c) return;
+  const v = Math.abs(IMP.parseAmount(inp.value) || 0);
+  if (v === c.monthly_budget) return;
+  const before = c.monthly_budget; c.monthly_budget = v;
+  const spend = S.categories.filter(x => x.kind === 'spend');
+  document.getElementById('be-total').textContent = money(sum(spend, x => x.monthly_budget));
+  const g = c.parent_id && S.categories.find(x => x.id === c.parent_id) || c;
+  const gt = document.querySelector(`[data-gtotal="${g.id}"]`);
+  if (gt) gt.textContent = money(g.monthly_budget + sum(childrenOf(g.id).filter(k => k.kind === 'spend'), k => k.monthly_budget));
+  try { await sb.from('categories').update({ monthly_budget: v }).eq('id', c.id).throwOnError(); inp.classList.add('saved'); setTimeout(() => inp.classList.remove('saved'), 900); }
+  catch (err) { c.monthly_budget = before; inp.value = before || ''; fail(err); }
+});
+app.addEventListener('keydown', e => {
+  if (e.key !== 'Enter' || !e.target.matches('[data-budget]')) return;
+  const all = [...document.querySelectorAll('[data-budget]')]; const next = all[all.indexOf(e.target) + 1];
+  e.preventDefault(); next ? next.focus() : e.target.blur();
+});
+
 // ---------- main click handling -----------------------------------------------------------------
 app.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || !S.me) return;
@@ -653,6 +689,7 @@ app.addEventListener('click', e => {
   else if (act === 'outside-undo') undoOutsidePaid(S.month);
   else if (act === 'settings') openSettings();
   else if (act === 'unsorted') { S.tab = 'spending'; S.filter.mode = 'unsorted'; render(); }
+  else if (act === 'edit-budgets') { S.editBudgets = !S.editBudgets; render(); if (S.editBudgets) document.querySelector('.budget-edit')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
   else if (act === 'toggle-group') { S.open ||= new Set(); S.open.has(el.dataset.id) ? S.open.delete(el.dataset.id) : S.open.add(el.dataset.id); render(); }
   else if (act === 'cat') { S.tab = 'spending'; S.filter.mode = 'cat:' + el.dataset.id; render(); scrollTo(0, 0); }
   else if (act === 'filter') { S.filter.mode = el.dataset.mode; render(); }
