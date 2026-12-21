@@ -172,7 +172,8 @@ function monthSummary(month) {
   const unsortedSpent = -sum(unsortedTx.filter(t => t.amount < 0), t => t.amount);
   const budget = sum(spendCats, c => c.monthly_budget);
   const spent = sum(cats, c => c.spent) + unsortedSpent;
-  const income = sum(tx.filter(t => kindOf(t) === 'income'), t => t.amount);
+  // Money in = income, plus money each of you puts in from a named account (Settings > Names for bank accounts).
+  const income = sum(tx.filter(t => t.split !== 'settle' && (kindOf(t) === 'income' || (t.amount > 0 && nickname(t)))), t => t.amount);
   const byPerson = {};
   for (const t of tx) if (t.amount < 0 && kindOf(t) === 'spend') byPerson[t.paid_by ?? 'joint'] = (byPerson[t.paid_by ?? 'joint'] || 0) - t.amount;
   return { tx, cats, groups, unsortedTx, unsortedSpent, budget, spent, income, pace, byPerson, status: statusOf(spent, budget, pace) };
