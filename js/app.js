@@ -421,9 +421,25 @@ function homeHTML() {
     const each = M.budget / 2;
     const expected = sum(S.categories.filter(c => c.kind === 'income'), c => c.monthly_budget);
     const gap = expected - M.budget;
-    return `<div class="card"><h2>Each put in this month</h2>
-      <div class="people">${[S.me, S.partner || { display_name: 'Partner' }].map(m => `<div class="person"><div class="small muted">${esc(m.display_name)}</div><div class="value num">${money(each, true)}</div></div>`).join('')}</div>
-      <div class="small muted" style="margin-top:10px">Half each of the ${money(M.budget, true)} monthly budget.${expected > 0 ? (gap >= 0 ? ` You expect ${money(expected)} in, leaving <b class="c-good">${money(gap, true)}</b> spare.` : ` That's <b class="c-bad">${money(-gap, true)} more</b> than the ${money(expected)} you expect in.`) : ''}</div></div>`;
+    // Money put in = money coming in from an account with a name (Settings > Names for bank accounts),
+    // plus "money in" entries where a person is marked as the payer.
+    const putIn = {};
+    for (const t of M.tx) {
+      if (t.amount <= 0 || t.split === 'settle') continue;
+      const who = nickname(t) || (t.paid_by ? memberName(t.paid_by) : null);
+      if (who) putIn[who] = (putIn[who] || 0) + t.amount;
+    }
+    const people = [S.me.display_name, S.partner?.display_name].filter(Boolean);
+    for (const n of new Set((S.nicknames || []).map(n => n.label))) if (!people.some(p => p.toLowerCase() === n.toLowerCase()) && people.length < 2) people.push(n);
+    if (people.length < 2) people.push('Partner');
+    const got = name => sum(Object.entries(putIn).filter(([k]) => k.toLowerCase() === name.toLowerCase()), ([, v]) => v);
+    return `<div class="card"><h2>Money put in · ${esc(monthName(S.month, true))}</h2>
+      ${people.map(n => { const g = got(n), pct = g / each * 100; return `<div class="bvs"><div class="top"><span>${esc(n)}</span>
+        <span class="num">${money(g, true)} <span class="muted small">of ${money(each, true)}</span></span></div>
+        <div class="track">${bar('put-' + n, pct, g >= each ? 'b-good' : 'b-none')}</div>
+        <div class="small ${g >= each ? 'c-good' : 'muted'}" style="margin-top:4px">${g >= each ? '✅ All in' : `${money(each - g, true)} still to go`}</div></div>`; }).join('')}
+      <div class="small muted" style="margin-top:10px">Target is half each of the ${money(M.budget, true)} monthly budget.${expected > 0 ? (gap >= 0 ? ` You expect ${money(expected)} in, leaving <b class="c-good">${money(gap, true)}</b> spare.` : ` That's <b class="c-bad">${money(-gap, true)} more</b> than the ${money(expected)} you expect in.`) : ''}
+      Counts money coming in from accounts named in Settings → Names for bank accounts.</div></div>`;
   })() : ''}
   <div class="card"><h2>Who paid what · ${esc(monthName(S.month, true))}</h2>
     <div class="people">
