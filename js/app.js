@@ -73,7 +73,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '9';
+const APP_VERSION = '10';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -480,7 +480,7 @@ function homeHTML() {
     return `<div class="card outside"><h2 class="o-head"><span>${paid.length ? '✅' : '🏦'} Paid from personal accounts</span><span class="num">${money(total)}</span></h2>
       ${oc.map(c => `<div class="o-row"><span>${esc(c.emoji)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}
       ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span><button class="link" data-act="outside-undo">Undo</button></div>`
-        : `<button class="btn o-btn" data-act="outside-paid">✓ Mark all ${oc.length} as paid</button>`}</div>`;
+        : `<div class="o-done"><span class="grow muted">Not ticked for ${esc(monthName(S.month, true))} yet</span><button class="o-pill" data-act="outside-paid">✓ Mark paid</button></div>`}</div>`;
   })()}
   ${S.editBudgets ? budgetEditor() : `<div class="card"><h2 class="cat-head"><span>Categories</span><button class="link" data-act="edit-budgets">✏️ Edit budgets</button></h2>
     ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}

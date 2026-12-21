@@ -248,7 +248,9 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 /* Bills paid from personal accounts */
 .outside .o-head { display: flex; justify-content: space-between; gap: 8px; }
 .outside .o-row { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); font-size: 16px; }
-.outside .o-btn { width: 100%; margin-top: 10px; }
+.outside .o-pill { background: var(--accent-soft); color: var(--accent); border: 0; border-radius: 999px; padding: 7px 14px; font-weight: 700; font-size: 14px; }
+.outside .o-pill:active { transform: scale(.96); }
+.outside .o-done .muted { font-weight: 500; font-size: 14px; }
 .outside .o-done { display: flex; align-items: center; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-weight: 700; }
 .link { background: none; border: 0; color: var(--accent); font-weight: 700; font-size: 15px; padding: 4px 0; }
 label.check { display: flex; gap: 10px; align-items: flex-start; font-size: 15px; font-weight: 500; margin-top: 12px; }
