@@ -91,6 +91,20 @@ create table public.push_subscriptions (
   created_at   timestamptz not null default now()
 );
 
+-- ---------- Table access for logged-in users -----------------------
+-- (Newer Supabase projects don't grant this automatically. Row Level
+--  Security below still limits every row to your own household.)
+grant usage on schema public to authenticated, service_role;
+grant select, insert, update, delete on
+  public.households, public.members, public.categories, public.transactions,
+  public.rules, public.goals, public.goal_contributions, public.push_subscriptions
+  to authenticated;
+grant all on all tables in schema public to service_role;
+revoke all on
+  public.households, public.members, public.categories, public.transactions,
+  public.rules, public.goals, public.goal_contributions, public.push_subscriptions
+  from anon;
+
 -- ---------- Helper: which household am I in? -------------------------
 
 create or replace function public.my_household()
@@ -215,3 +229,5 @@ create table public.heartbeat (id int primary key, at timestamptz not null defau
 insert into public.heartbeat(id) values (1);
 alter table public.heartbeat enable row level security;
 -- (no policies: only the server-side job can touch it)
+grant all on public.heartbeat to service_role;
+revoke all on public.heartbeat from anon, authenticated;
