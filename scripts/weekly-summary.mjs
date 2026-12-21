@@ -60,6 +60,9 @@ async function weekly() {
     if (budget > 0) parts.push(left >= 0 ? `${status}: ${money(left)} left this month, ${daysInMonth - day} days to go.` : `${status} by ${money(-left)} this month.`);
     if (top.length) parts.push(`Most on ${top.join(', ')}.`);
     if (unsorted) parts.push(`${unsorted} need a category.`);
+    const outside = cats.filter(c => c.paid_outside && c.kind === 'spend' && +c.monthly_budget > 0);
+    if (outside.length && !mtd.some(t => (t.import_hash || '').startsWith(`outside:${month}:`)))
+      parts.push(`🏦 Tick off ${outside.map(c => c.name.toLowerCase()).join(', ')} once they're paid.`);
     const payload = JSON.stringify({ title, body: parts.join(' ') || 'Tap to see your week.', url: './' });
 
     for (const s of subs) {

@@ -252,3 +252,6 @@ revoke all on public.nicknames from anon;
 alter publication supabase_realtime add table public.nicknames;
 
 alter table public.categories add column if not exists parent_id uuid references public.categories(id) on delete set null;
+
+-- Bills paid from a personal account (ticked off on Home each month).
+alter table public.categories add column if not exists paid_outside boolean not null default false;

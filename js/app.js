@@ -73,7 +73,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '7';
+const APP_VERSION = '8';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -172,6 +172,27 @@ function statusOf(spent, budget, pace) {
   if (r > pace + 0.08 && r > 0.2) return 'warn';
   return 'good';
 }
+// Bills paid from a personal account (categories with paid_outside). The bank file never shows them,
+// so one tap a month adds them all at their budget amount. Each gets the key outside:<month>:<category>.
+const outsideCats = () => S.categories.filter(c => c.paid_outside && c.kind === 'spend' && c.monthly_budget > 0);
+const outsideKey = month => `outside:${month}:`;
+const outsidePaid = month => S.txns.filter(t => (t.import_hash || '').startsWith(outsideKey(month)));
+async function markOutsidePaid(month) {
+  const date = month === thisMonth() ? todayISO() : `${month}-01`;
+  const rows = outsideCats().map(c => ({ household_id: S.me.household_id, date, amount: -c.monthly_budget, description: `${c.name} (paid from personal account)`,
+    category_id: c.id, split: 'half', source: 'manual', import_hash: outsideKey(month) + c.id }));
+  try {
+    await sb.from('transactions').upsert(rows, { onConflict: 'household_id,import_hash', ignoreDuplicates: true }).throwOnError();
+    await loadAll(); render(); confetti(); toast('Marked as paid ✅');
+  } catch (err) { fail(err); }
+}
+async function undoOutsidePaid(month) {
+  try {
+    await sb.from('transactions').delete().eq('household_id', S.me.household_id).like('import_hash', outsideKey(month) + '%').throwOnError();
+    await loadAll(); render(); toast('Undone');
+  } catch (err) { fail(err); }
+}
+
 // Money each person put in this month = money coming in from an account with a name
 // (Settings > Names for bank accounts), plus "money in" entries where a person is marked as the payer.
 function putInByPerson(M) {
@@ -451,6 +472,15 @@ function homeHTML() {
       ${people.map(n => `<div class="mi-row"><span>${esc(n)}</span><span class="num">${money(got(n))}</span></div>`).join('')}
       ${other >= 0.5 ? `<div class="mi-row muted"><span>Other</span><span class="num">${money(other)}</span></div>` : ''}</div>`;
   })()}
+  ${(() => {
+    const oc = outsideCats(); if (!oc.length) return '';
+    const paid = outsidePaid(S.month), total = sum(oc, c => c.monthly_budget);
+    const when = paid.length ? new Date(paid[0].date + 'T00:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : '';
+    return `<div class="card outside"><h2 class="o-head"><span>${paid.length ? '✅' : '🏦'} Paid from personal accounts</span><span class="num">${money(total)}</span></h2>
+      ${oc.map(c => `<div class="o-row"><span>${esc(c.emoji)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}
+      ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span><button class="link" data-act="outside-undo">Undo</button></div>`
+        : `<button class="btn o-btn" data-act="outside-paid">✓ Mark all ${oc.length} as paid</button>`}</div>`;
+  })()}
   <div class="card"><h2>Categories</h2>
     ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
         <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
@@ -619,6 +649,8 @@ app.addEventListener('click', e => {
   else if (act === 'add') openTxSheet(null);
   else if (act === 'edit') openTxSheet(S.txns.find(t => t.id === el.dataset.id));
   else if (act === 'import') openImport();
+  else if (act === 'outside-paid') { el.disabled = true; markOutsidePaid(S.month); }
+  else if (act === 'outside-undo') undoOutsidePaid(S.month);
   else if (act === 'settings') openSettings();
   else if (act === 'unsorted') { S.tab = 'spending'; S.filter.mode = 'unsorted'; render(); }
   else if (act === 'toggle-group') { S.open ||= new Set(); S.open.has(el.dataset.id) ? S.open.delete(el.dataset.id) : S.open.add(el.dataset.id); render(); }
@@ -984,18 +1016,20 @@ function openCategory(c) {
     <div class="row"><input id="c-emoji" value="${esc(d.emoji)}" style="width:70px;text-align:center;font-size:26px;flex:none" maxlength="4">
       <input id="c-name" placeholder="Name" value="${esc(d.name)}"></div>
     <label>Type</label>${seg('kind', [['spend', 'Spending'], ['income', 'Money in'], ['ignore', 'Don\'t count']], d.kind)}
-    <div id="c-budget-wrap" class="${d.kind === 'ignore' ? 'hidden' : ''}"><label id="c-budget-l">${d.kind === 'income' ? 'Expected each month' : 'Monthly budget'}</label><input id="c-budget" inputmode="decimal" value="${d.monthly_budget || ''}" placeholder="$0"></div>
+    <div id="c-budget-wrap" class="${d.kind === 'ignore' ? 'hidden' : ''}"><label id="c-budget-l">${d.kind === 'income' ? 'Expected each month' : 'Monthly budget'}</label><input id="c-budget" inputmode="decimal" value="${d.monthly_budget || ''}" placeholder="$0">
+      <label class="check" id="c-out-wrap" style="${d.kind === 'spend' ? '' : 'display:none'}"><input type="checkbox" id="c-out" ${d.paid_outside ? 'checked' : ''}> Paid from a personal account (tick it off on Home each month)</label></div>
     ${c && childrenOf(c.id).length ? `<div class="small muted" style="margin:6px 2px">Its ${childrenOf(c.id).length} subcategories add ${money(sum(childrenOf(c.id), k => k.monthly_budget))} on top.</div>` : `<label>Put it inside (optional)</label><select id="c-parent"><option value="">— no group —</option>${S.categories.filter(p => !p.parent_id && (!c || p.id !== c.id) && p.kind === d.kind).map(p => `<option value="${p.id}" ${p.id === d.parent_id ? 'selected' : ''}>${esc(p.emoji)} ${esc(p.name)}</option>`).join('')}</select>`}
     <label>Colour</label><div class="row" style="flex-wrap:wrap;gap:8px" id="c-colors">${PALETTE.map(p => `<button type="button" data-c="${p}" style="width:34px;height:34px;border-radius:50%;background:${p};outline:${p === d.color ? '3px solid var(--text)' : 'none'};outline-offset:2px"></button>`).join('')}</div>
     <div class="btn-row"><button class="btn" id="c-save">${isNew ? 'Add' : 'Save'}</button></div>
     ${isNew ? '' : '<div class="btn-row"><button class="btn danger" id="c-del">Delete category</button></div>'}`);
-  bindSeg(sheet, 'kind', v => { d.kind = v; sheet.querySelector('#c-budget-wrap').classList.toggle('hidden', v === 'ignore'); sheet.querySelector('#c-budget-l').textContent = v === 'income' ? 'Expected each month' : 'Monthly budget'; });
+  bindSeg(sheet, 'kind', v => { d.kind = v; sheet.querySelector('#c-budget-wrap').classList.toggle('hidden', v === 'ignore'); sheet.querySelector('#c-budget-l').textContent = v === 'income' ? 'Expected each month' : 'Monthly budget'; sheet.querySelector('#c-out-wrap').style.display = v === 'spend' ? '' : 'none'; });
   sheet.querySelector('#c-colors').onclick = e => {
     const b = e.target.closest('[data-c]'); if (!b) return; d.color = b.dataset.c;
     sheet.querySelectorAll('#c-colors button').forEach(x => { x.style.outline = x === b ? '3px solid var(--text)' : 'none'; });
   };
   sheet.querySelector('#c-save').onclick = async () => {
     const row = { name: sheet.querySelector('#c-name').value.trim(), emoji: sheet.querySelector('#c-emoji').value.trim() || '🏷️', color: d.color, kind: d.kind, monthly_budget: d.kind !== 'ignore' ? (IMP.parseAmount(sheet.querySelector('#c-budget').value) || 0) : 0 };
+    if ('paid_outside' in d || sheet.querySelector('#c-out').checked) row.paid_outside = d.kind === 'spend' && sheet.querySelector('#c-out').checked;
     const par = sheet.querySelector('#c-parent'); if (par) row.parent_id = par.value || null;
     if (!row.name) return toast('Give it a name');
     try {
