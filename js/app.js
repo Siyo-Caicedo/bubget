@@ -78,7 +78,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '13';
+const APP_VERSION = '14';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -136,7 +136,7 @@ async function fetchAllTxns() {
 
 async function loadAll() {
   const q = (p) => p.then(({ data, error }) => { if (error) throw error; return data; });
-  const [members, hh, cats, rules, goals, txns, nicks] = await Promise.all([
+  const [members, hh, cats, rules, goals, txns, nicks, sals] = await Promise.all([
     q(sb.from('members').select('*').order('created_at')),
     q(sb.from('households').select('*').maybeSingle()),
     q(sb.from('categories').select('*').order('sort').order('name')),
@@ -144,12 +144,13 @@ async function loadAll() {
     q(sb.from('goals').select('*').order('sort').order('created_at')),
     fetchAllTxns(),
     sb.from('nicknames').select('*').then(({ data }) => data || []), // optional table
+    sb.from('salaries').select('*').then(({ data }) => data || []), // optional table
   ]);
   S.members = members; S.household = hh;
   S.me = members.find(m => m.user_id === S.user.id);
   S.partner = members.find(m => m.user_id !== S.user.id) || null;
   S.categories = cats.map(c => ({ ...c, monthly_budget: +c.monthly_budget }));
-  S.nicknames = nicks; S.rules = rules; S.goals = goals.map(g => ({ ...g, target: +g.target, saved: +g.saved }));
+  S.salaries = sals; S.nicknames = nicks; S.rules = rules; S.goals = goals.map(g => ({ ...g, target: +g.target, saved: +g.saved }));
   S.txns = txns;
 }
 
@@ -158,7 +159,7 @@ function subscribeLive() {
   // Don't redraw while someone is typing a budget on Home (it would steal the cursor); try again shortly.
   const reload = () => { clearTimeout(liveTimer); liveTimer = setTimeout(async () => { if (document.activeElement?.matches?.('[data-budget]')) return reload(); try { await loadAll(); render(); } catch (e) { console.warn(e); } }, 700); };
   const ch = sb.channel('household-changes');
-  ['transactions', 'categories', 'goals', 'rules', 'nicknames'].forEach(table =>
+  ['transactions', 'categories', 'goals', 'rules', 'nicknames', 'salaries'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: `household_id=eq.${S.me.household_id}` }, reload));
   ch.subscribe();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reload(); });
@@ -197,6 +198,47 @@ async function undoOutsidePaid(month) {
     await sb.from('transactions').delete().eq('household_id', S.me.household_id).like('import_hash', outsideKey(month) + '%').throwOnError();
     await loadAll(); render(); toast('Undone');
   } catch (err) { fail(err); }
+}
+
+// ---------- salaries: what's left for each of you after your half of the bills ----------
+const FREQ = { week: 52 / 12, fortnight: 26 / 12, month: 1 };
+const salaryOf = name => { const r = (S.salaries || []).find(x => x.person.toLowerCase() === name.toLowerCase()); return r ? { ...r, monthly: +r.amount * (FREQ[r.freq] || 1) } : null; };
+// Personal spending is each person's own money, so it isn't part of the shared bills.
+const isPersonalCat = c => /^personal$/i.test(c.name) || (c.parent_id && /^personal$/i.test(catById(c.parent_id)?.name || ''));
+function salaryCard(M) {
+  const { people } = putInByPerson(M);
+  const personal = sum(S.categories.filter(c => c.kind === 'spend' && isPersonalCat(c)), c => c.monthly_budget);
+  const share = Math.max(0, M.budget - personal) / 2;
+  const box = (n, i) => {
+    const sal = salaryOf(n);
+    const left = sal ? sal.monthly - share : 0;
+    return `<div class="pbox"><div class="pn"><span class="av" style="background:${i ? 'var(--accent2)' : 'var(--accent)'}">${esc(n[0] || '?')}</span><span class="ellip">${esc(n)}</span></div>
+      ${sal ? `<div class="pl"><span>Salary</span><b class="num">${money(sal.monthly)}/mo</b></div>
+      <div class="pl"><span>Bills</span><b class="num">−${money(share)}</b></div>
+      <div class="pbig num ${left >= 0 ? 'c-good' : 'c-bad'}">${left >= 0 ? money(left) : '−' + money(-left)}</div>
+      <div class="pl"><span>${left >= 0 ? 'left for you' : 'short each month'}</span></div>
+      <div class="track">${bar('sal-' + i, sal.monthly > 0 ? Math.max(0, left) / sal.monthly * 100 : 0, 'b-good')}</div>`
+      : `<button class="link" data-act="salaries" style="margin-top:6px">Add salary</button>`}</div>`;
+  };
+  return `<div class="card"><h2 class="cat-head"><span>Left for each of you</span>${circ('pencil', 'Edit salaries', 'data-act="salaries"')}</h2>
+    <div class="two">${people.map(box).join('')}</div>
+    <div class="small muted" style="margin-top:8px">Bills = ${money(M.budget)} budget${personal ? ` minus Personal ${money(personal)}` : ''}, split 50/50.</div></div>`;
+}
+function openSalaries() {
+  const { people } = putInByPerson(monthSummary(S.month));
+  const sheet = openSheet(`<h3>Salaries</h3><p class="small muted">Take-home pay, after tax. Only the two of you can see this.</p>
+    ${people.map((n, i) => { const r = salaryOf(n) || { amount: '', freq: 'month' }; return `<label>${esc(n)}</label>
+      <input id="sal-${i}" inputmode="decimal" placeholder="$0" value="${r.amount ? +r.amount : ''}">
+      ${seg('freq' + i, [['week', 'Weekly'], ['fortnight', 'Fortnightly'], ['month', 'Monthly']], r.freq)}`; }).join('')}
+    <div class="btn-row"><button class="btn" id="sal-save">Save</button></div>`);
+  const freq = people.map(n => salaryOf(n)?.freq || 'month');
+  people.forEach((n, i) => bindSeg(sheet, 'freq' + i, v => { freq[i] = v; }));
+  sheet.querySelector('#sal-save').onclick = async e => {
+    e.target.disabled = true;
+    const rows = people.map((n, i) => ({ household_id: S.me.household_id, person: n, amount: Math.abs(IMP.parseAmount(sheet.querySelector('#sal-' + i).value) || 0), freq: freq[i], updated_at: new Date().toISOString() }));
+    try { await sb.from('salaries').upsert(rows, { onConflict: 'household_id,person' }).throwOnError(); await loadAll(); closeSheet(); render(); toast('Saved ✅'); }
+    catch (err) { e.target.disabled = false; fail(err); }
+  };
 }
 
 // Money each person put in this month = money coming in from an account with a name
@@ -478,6 +520,7 @@ function homeHTML() {
       ${people.map(n => `<div class="mi-row"><span>${esc(n)}</span><span class="num">${money(got(n))}</span></div>`).join('')}
       ${other >= 0.5 ? `<div class="mi-row muted"><span>Other</span><span class="num">${money(other)}</span></div>` : ''}</div>`;
   })()}
+  ${salaryCard(M)}
   ${(() => {
     const oc = outsideCats(); if (!oc.length) return '';
     const paid = outsidePaid(S.month), total = sum(oc, c => c.monthly_budget);
@@ -709,6 +752,7 @@ app.addEventListener('click', e => {
   else if (act === 'outside-undo') undoOutsidePaid(S.month);
   else if (act === 'settings') openSettings();
   else if (act === 'unsorted') { S.tab = 'spending'; S.filter.mode = 'unsorted'; render(); }
+  else if (act === 'salaries') openSalaries();
   else if (act === 'del-cat') confirmDeleteCategory(el.dataset.id);
   else if (act === 'add-cat') { S.catFromHome = true; openCategory(null); }
   else if (act === 'edit-budgets') { S.editBudgets = !S.editBudgets; render(); if (S.editBudgets) document.querySelector('.budget-edit')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); }
