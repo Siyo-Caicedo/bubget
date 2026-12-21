@@ -73,7 +73,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '6';
+const APP_VERSION = '7';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -172,6 +172,22 @@ function statusOf(spent, budget, pace) {
   if (r > pace + 0.08 && r > 0.2) return 'warn';
   return 'good';
 }
+// Money each person put in this month = money coming in from an account with a name
+// (Settings > Names for bank accounts), plus "money in" entries where a person is marked as the payer.
+function putInByPerson(M) {
+  const putIn = {};
+  for (const t of M.tx) {
+    if (t.amount <= 0 || t.split === 'settle') continue;
+    const who = nickname(t) || (t.paid_by ? memberName(t.paid_by) : null);
+    if (who) putIn[who] = (putIn[who] || 0) + t.amount;
+  }
+  const people = [S.me.display_name, S.partner?.display_name].filter(Boolean);
+  for (const n of new Set((S.nicknames || []).map(n => n.label))) if (!people.some(p => p.toLowerCase() === n.toLowerCase()) && people.length < 2) people.push(n);
+  if (people.length < 2) people.push('Mands');
+  const got = name => sum(Object.entries(putIn).filter(([k]) => k.toLowerCase() === name.toLowerCase()), ([, v]) => v);
+  return { people, got };
+}
+
 function monthSummary(month) {
   const tx = S.txns.filter(t => t.date.startsWith(month));
   const spendCats = S.categories.filter(c => c.kind === 'spend');
@@ -428,10 +444,13 @@ function homeHTML() {
       <span>${cur && left > 0 ? `${money(left / daysLeft)} a day is fine` : `${Math.round(pctUsed)}% used`}</span></div>
   </div>
   ${unsorted ? `<button class="nudge" data-act="unsorted"><span style="font-size:24px">🧐</span><span>${unsorted} need${unsorted === 1 ? 's' : ''} a category</span><span class="go">Sort ›</span></button>` : ''}
-  <div class="stat-row">
-    <div class="stat"><div class="label">Money in</div><div class="value c-good">${count('h-in', M.income)}</div></div>
-    <button class="stat" data-act="import" style="text-align:left"><div class="label">Bank file</div><div class="value" style="color:var(--accent)">⬆️ Import</div></button>
-  </div>
+  ${(() => {
+    const { people, got } = putInByPerson(M);
+    const other = M.income - sum(people, got);
+    return `<div class="card money-in"><div class="mi-head"><span class="label">Money in</span><span class="value c-good">${count('h-in', M.income)}</span></div>
+      ${people.map(n => `<div class="mi-row"><span>${esc(n)}</span><span class="num">${money(got(n))}</span></div>`).join('')}
+      ${other >= 0.5 ? `<div class="mi-row muted"><span>Other</span><span class="num">${money(other)}</span></div>` : ''}</div>`;
+  })()}
   <div class="card"><h2>Categories</h2>
     ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
         <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
@@ -441,18 +460,7 @@ function homeHTML() {
     const each = M.budget / 2;
     const expected = sum(S.categories.filter(c => c.kind === 'income'), c => c.monthly_budget);
     const gap = expected - M.budget;
-    // Money put in = money coming in from an account with a name (Settings > Names for bank accounts),
-    // plus "money in" entries where a person is marked as the payer.
-    const putIn = {};
-    for (const t of M.tx) {
-      if (t.amount <= 0 || t.split === 'settle') continue;
-      const who = nickname(t) || (t.paid_by ? memberName(t.paid_by) : null);
-      if (who) putIn[who] = (putIn[who] || 0) + t.amount;
-    }
-    const people = [S.me.display_name, S.partner?.display_name].filter(Boolean);
-    for (const n of new Set((S.nicknames || []).map(n => n.label))) if (!people.some(p => p.toLowerCase() === n.toLowerCase()) && people.length < 2) people.push(n);
-    if (people.length < 2) people.push('Partner');
-    const got = name => sum(Object.entries(putIn).filter(([k]) => k.toLowerCase() === name.toLowerCase()), ([, v]) => v);
+    const { people, got } = putInByPerson(M);
     return `<div class="card"><h2>Money put in · ${esc(monthName(S.month, true))}</h2>
       ${people.map(n => { const g = got(n), pct = g / each * 100; return `<div class="bvs"><div class="top"><span>${esc(n)}</span>
         <span class="num">${money(g, true)} <span class="muted small">of ${money(each, true)}</span></span></div>
@@ -926,6 +934,7 @@ function openSettings() {
       <button class="btn small" id="s-share" style="margin-top:10px">Share code</button></div>` : ''}
     <label>Look</label>${seg('theme', [['auto', 'Auto'], ['light', '☀️ Light'], ['dark', '🌙 Dark']], theme)}
     <div class="card" style="margin-top:16px;padding:4px 14px">
+      <button class="list-btn" id="s-import">⬆️ Import a bank file<span class="chev">›</span></button>
       <button class="list-btn" id="s-cats">🏷️ Categories &amp; budgets<span class="chev">›</span></button>
       <button class="list-btn" id="s-push">🔔 Weekly summary on this phone<span class="chev">›</span></button>
       <button class="list-btn" id="s-nicks">🏷️ Names for bank accounts (${(S.nicknames || []).length})<span class="chev">›</span></button>
@@ -945,6 +954,7 @@ function openSettings() {
   sheet.querySelector('#s-push').onclick = enablePush;
   sheet.querySelector('#s-rules').onclick = openRules;
   sheet.querySelector('#s-nicks').onclick = openNicknames;
+  sheet.querySelector('#s-import').onclick = () => { closeSheet(); setTimeout(openImport, 300); };
   sheet.querySelector('#s-backup').onclick = downloadBackup;
   sheet.querySelector('#s-name').onclick = async () => {
     const n = prompt('Your name', S.me.display_name); if (!n?.trim()) return;

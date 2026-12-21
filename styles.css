@@ -77,6 +77,10 @@ input:focus, select:focus, textarea:focus { border-color: var(--accent); }
 .hero::before { content: ""; position: absolute; width: 70px; height: 70px; right: 90px; top: -20px; border-radius: 50%; background: rgba(255,255,255,.10); animation: float 5s ease-in-out infinite reverse; }
 @keyframes float { 50% { transform: translateY(14px) scale(1.05); } }
 
+.money-in .mi-head { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; }
+.money-in .label { font-size: 15px; color: var(--muted); font-weight: 600; }
+.money-in .value { font-size: 30px; font-weight: 800; }
+.money-in .mi-row { display: flex; justify-content: space-between; padding: 8px 0; border-top: 1px solid var(--line, rgba(127,127,127,.15)); font-size: 17px; font-weight: 600; }
 .stat-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; margin-bottom: 14px; }
 .stat { background: var(--card); border-radius: 20px; padding: 14px 16px; box-shadow: var(--shadow); }
 .stat .label { font-size: 14px; color: var(--muted); }
