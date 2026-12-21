@@ -25,7 +25,8 @@ const dayLabel = iso => {
   return new Date(iso + 'T00:00').toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' });
 };
 const titleCase = s => s.toLowerCase().replace(/\b([a-z])/g, c => c.toUpperCase());
-const pretty = t => t.source === 'manual' ? (t.description || '') : (titleCase(IMP.normalizeDesc(t.description)) || t.description);
+const nickname = t => { const d = String(t.description || '').toUpperCase(); let best = null; for (const n of S.nicknames || []) { const p = n.pattern.toUpperCase(); if (p && d.includes(p) && (!best || p.length > best.pattern.length)) best = n; } return best?.label; };
+const pretty = t => nickname(t) || (t.source === 'manual' ? (t.description || '') : (titleCase(IMP.normalizeDesc(t.description)) || t.description));
 const kfmt = n => Math.abs(n) >= 1000 ? '$' + (n / 1000).toFixed(n >= 10000 ? 0 : 1).replace(/\.0$/, '') + 'k' : money(n);
 const sum = (arr, f = x => x) => arr.reduce((a, x) => a + f(x), 0);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
@@ -109,19 +110,20 @@ async function fetchAllTxns() {
 
 async function loadAll() {
   const q = (p) => p.then(({ data, error }) => { if (error) throw error; return data; });
-  const [members, hh, cats, rules, goals, txns] = await Promise.all([
+  const [members, hh, cats, rules, goals, txns, nicks] = await Promise.all([
     q(sb.from('members').select('*').order('created_at')),
     q(sb.from('households').select('*').maybeSingle()),
     q(sb.from('categories').select('*').order('sort').order('name')),
     q(sb.from('rules').select('*')),
     q(sb.from('goals').select('*').order('sort').order('created_at')),
     fetchAllTxns(),
+    sb.from('nicknames').select('*').then(({ data }) => data || []), // optional table
   ]);
   S.members = members; S.household = hh;
   S.me = members.find(m => m.user_id === S.user.id);
   S.partner = members.find(m => m.user_id !== S.user.id) || null;
   S.categories = cats.map(c => ({ ...c, monthly_budget: +c.monthly_budget }));
-  S.rules = rules; S.goals = goals.map(g => ({ ...g, target: +g.target, saved: +g.saved }));
+  S.nicknames = nicks; S.rules = rules; S.goals = goals.map(g => ({ ...g, target: +g.target, saved: +g.saved }));
   S.txns = txns;
 }
 
@@ -129,7 +131,7 @@ let liveTimer;
 function subscribeLive() {
   const reload = () => { clearTimeout(liveTimer); liveTimer = setTimeout(async () => { try { await loadAll(); render(); } catch (e) { console.warn(e); } }, 700); };
   const ch = sb.channel('household-changes');
-  ['transactions', 'categories', 'goals', 'rules'].forEach(table =>
+  ['transactions', 'categories', 'goals', 'rules', 'nicknames'].forEach(table =>
     ch.on('postgres_changes', { event: '*', schema: 'public', table, filter: `household_id=eq.${S.me.household_id}` }, reload));
   ch.subscribe();
   document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') reload(); });
@@ -864,6 +866,7 @@ function openSettings() {
     <div class="card" style="margin-top:16px;padding:4px 14px">
       <button class="list-btn" id="s-cats">🏷️ Categories &amp; budgets<span class="chev">›</span></button>
       <button class="list-btn" id="s-push">🔔 Weekly summary on this phone<span class="chev">›</span></button>
+      <button class="list-btn" id="s-nicks">🏷️ Names for bank accounts (${(S.nicknames || []).length})<span class="chev">›</span></button>
       <button class="list-btn" id="s-rules">🪄 Things I've learned (${S.rules.length})<span class="chev">›</span></button>
       <button class="list-btn" id="s-name">🙂 My name: ${esc(S.me.display_name)}<span class="chev">›</span></button>
       <button class="list-btn" id="s-backup">💾 Download a backup<span class="chev">›</span></button>
@@ -878,6 +881,7 @@ function openSettings() {
   sheet.querySelector('#s-cats').onclick = openCategories;
   sheet.querySelector('#s-push').onclick = enablePush;
   sheet.querySelector('#s-rules').onclick = openRules;
+  sheet.querySelector('#s-nicks').onclick = openNicknames;
   sheet.querySelector('#s-backup').onclick = downloadBackup;
   sheet.querySelector('#s-name').onclick = async () => {
     const n = prompt('Your name', S.me.display_name); if (!n?.trim()) return;
@@ -929,6 +933,28 @@ function openCategory(c) {
     if (!confirm(`Delete "${c.name}"?${n ? ` Its ${n} transactions will go back to "needs a category".` : ''}`)) return;
     try { await sb.from('categories').delete().eq('id', c.id).throwOnError(); await loadAll(); render(); openCategories(); } catch (e) { fail(e); }
   });
+}
+
+function openNicknames() {
+  const list = (S.nicknames || []).slice().sort((a, b) => a.label.localeCompare(b.label));
+  const sheet = openSheet(`<h3>Names for bank accounts 🏷️</h3>
+    <p class="muted small" style="margin-top:-6px">When a bank line contains the text on the left, Bubget shows the name instead. Example: <b>XX9469</b> → <b>Siyo</b>.</p>
+    <div class="card" style="padding:4px 14px">${list.length ? list.map(n => `<div class="list-btn"><b class="grow ellip">${esc(n.pattern)}</b><span>→ ${esc(n.label)}</span><button data-id="${n.id}" style="padding:6px 10px;color:var(--bad)">✕</button></div>`).join('') : '<div class="empty">None yet.</div>'}</div>
+    <label>Text in the bank line</label><input id="n-pat" placeholder="e.g. XX1234 or AMANDA" autocapitalize="characters">
+    <label>Show it as</label><input id="n-label" placeholder="e.g. Mands">
+    <div class="btn-row"><button class="btn" id="n-add">Add name</button></div>`);
+  sheet.querySelector('.card').onclick = async e => {
+    const b = e.target.closest('[data-id]'); if (!b) return;
+    try { await sb.from('nicknames').delete().eq('id', b.dataset.id).throwOnError(); S.nicknames = S.nicknames.filter(n => n.id !== b.dataset.id); render(); openNicknames(); } catch (err) { fail(err); }
+  };
+  sheet.querySelector('#n-add').onclick = async () => {
+    const pattern = sheet.querySelector('#n-pat').value.trim().toUpperCase(), label = sheet.querySelector('#n-label').value.trim();
+    if (!pattern || !label) return toast('Fill in both boxes');
+    try {
+      const { data } = await sb.from('nicknames').upsert({ household_id: S.me.household_id, pattern, label }, { onConflict: 'household_id,pattern' }).select().single().throwOnError();
+      S.nicknames = (S.nicknames || []).filter(n => n.pattern !== pattern).concat(data); render(); openNicknames(); toast('Saved ✅');
+    } catch (err) { fail(err); }
+  };
 }
 
 function openRules() {
