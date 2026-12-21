@@ -126,7 +126,14 @@ const PATHS = {
 "trending-up": "<path d=\"M16 7h6v6\" /> <path d=\"m22 7-8.5 8.5-5-5L2 17\" />",
 "hand-coins": "<path d=\"M11 15h2a2 2 0 1 0 0-4h-3c-.6 0-1.1.2-1.4.6L3 17\" /> <path d=\"m7 21 1.6-1.4c.3-.4.8-.6 1.4-.6h4c1.1 0 2.1-.4 2.8-1.2l4.6-4.4a2 2 0 0 0-2.75-2.91l-4.2 3.9\" /> <path d=\"m2 16 6 6\" /> <circle cx=\"16\" cy=\"9\" r=\"2.9\" /> <circle cx=\"6\" cy=\"5\" r=\"3\" />",
 "tree-pine": "<path d=\"m17 14 3 3.3a1 1 0 0 1-.7 1.7H4.7a1 1 0 0 1-.7-1.7L7 14h-.3a1 1 0 0 1-.7-1.7L9 9h-.2A1 1 0 0 1 8 7.3L12 3l4 4.3a1 1 0 0 1-.8 1.7H15l3 3.3a1 1 0 0 1-.7 1.7z\" /> <path d=\"M12 22v-3\" />",
-"blocks": "<path d=\"M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2\" /> <rect x=\"14\" y=\"2\" width=\"8\" height=\"8\" rx=\"1\" />"
+"blocks": "<path d=\"M10 22V7a1 1 0 0 0-1-1H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5a1 1 0 0 0-1-1H2\" /> <rect x=\"14\" y=\"2\" width=\"8\" height=\"8\" rx=\"1\" />",
+"pencil": "<path d=\"M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z\" /> <path d=\"m15 5 4 4\" />",
+"check": "<path d=\"M20 6 9 17l-5-5\" />",
+"circle-minus": "<circle cx=\"12\" cy=\"12\" r=\"10\" /> <path d=\"M8 12h8\" />",
+"upload": "<path d=\"M12 3v12\" /> <path d=\"m17 8-5-5-5 5\" /> <path d=\"M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4\" />",
+"rotate-ccw": "<path d=\"M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8\" /> <path d=\"M3 3v5h5\" />",
+"arrow-down-left": "<path d=\"M17 7 7 17\" /> <path d=\"M17 17H7V7\" />",
+"x": "<path d=\"M18 6 6 18\" /> <path d=\"m6 6 12 12\" />"
 };
 export const EMOJI_ICON = {"☁️": "cloud", "⚡": "zap", "🌐": "wifi", "🍜": "utensils", "🍼": "baby", "👶": "baby", "🎉": "party-popper", "🎬": "clapperboard", "🏋️": "dumbbell", "🏛️": "building-2", "🏠": "house", "🏡": "key-round", "🏦": "landmark", "🐷": "piggy-bank", "💊": "pill", "💡": "lightbulb", "💧": "droplet", "💰": "banknote", "💵": "banknote", "💳": "credit-card", "📄": "file-text", "📦": "package", "📱": "smartphone", "📞": "phone", "📺": "tv", "🔁": "arrow-left-right", "🔥": "flame", "🧺": "shopping-basket", "🙋": "user", "🚆": "train-front", "🚗": "car", "🚕": "car-taxi-front", "🚌": "bus", "🚲": "bike", "⛽": "fuel", "🅿️": "circle-parking", "✈️": "plane", "🛍️": "shopping-bag", "🛒": "shopping-cart", "🛠️": "wrench", "🔌": "plug", "🛡️": "shield", "🏝️": "tree-palm", "🛟": "life-buoy", "🎯": "target", "🏷️": "tag", "❓": "circle-help", "🤝": "handshake", "…": "ellipsis", "🧾": "receipt", "📊": "chart-column", "☕": "coffee", "🍕": "pizza", "🍷": "wine", "🍺": "beer", "🍎": "apple", "🐶": "dog", "🐱": "cat", "🐾": "paw-print", "🎁": "gift", "💇": "scissors", "🎓": "graduation-cap", "🏫": "school", "📚": "book-open", "🏥": "hospital", "👕": "shirt", "🎮": "gamepad-2", "🎵": "music", "🎫": "ticket", "💻": "laptop", "🚿": "shower-head", "🌱": "sprout", "💍": "gem", "❤️": "heart", "👓": "glasses", "🛏️": "bed", "🛋️": "sofa", "🎨": "palette", "💼": "briefcase", "📈": "trending-up", "💸": "hand-coins", "🎄": "tree-pine", "🧸": "blocks"};
 // Emoji offered in the icon picker, in this order.

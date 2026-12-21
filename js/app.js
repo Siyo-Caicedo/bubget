@@ -33,6 +33,8 @@ const sum = (arr, f = x => x) => arr.reduce((a, x) => a + f(x), 0);
 const clamp = (x, a, b) => Math.max(a, Math.min(b, x));
 // A category's icon: the matching line icon in its colour, or the emoji itself if there isn't one.
 const ico = (emoji, color, size = 22) => { const n = ICONS.iconName(emoji); return n ? ICONS.svgIcon(n, size, color || 'currentColor') : `<span class="em">${esc(emoji || '')}</span>`; };
+// Round icon-only button. label is read out by screen readers and shown on long-press.
+const circ = (icon, label, attrs = '', cls = '') => `<button class="circ ${cls}" ${attrs} aria-label="${esc(label)}" title="${esc(label)}">${ICONS.svgIcon(icon, cls.includes('minus') ? 24 : 19, 'currentColor', 2.2)}</button>`;
 const PALETTE = ['#22c55e', '#f97316', '#3b82f6', '#eab308', '#8b5cf6', '#ec4899', '#14b8a6', '#f43f5e', '#a855f7', '#06b6d4', '#94a3b8', '#10b981', '#64748b', '#ef4444', '#0ea5e9', '#84cc16'];
 
 function toast(msg, action, ms = 3200) {
@@ -76,7 +78,7 @@ applyTheme();
 // ---------- updates ----------
 // An iPhone Home Screen app often just resumes instead of restarting, so it can keep running old code.
 // Each time the app opens or comes back, ask the server which version is live and reload if it differs.
-const APP_VERSION = '12';
+const APP_VERSION = '13';
 async function checkForUpdate() {
   try {
     const live = (await fetch('version.txt?t=' + Date.now(), { cache: 'no-store' }).then(r => r.ok ? r.text() : '')).trim();
@@ -480,12 +482,12 @@ function homeHTML() {
     const oc = outsideCats(); if (!oc.length) return '';
     const paid = outsidePaid(S.month), total = sum(oc, c => c.monthly_budget);
     const when = paid.length ? new Date(paid[0].date + 'T00:00').toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : '';
-    return `<div class="card outside"><h2 class="o-head"><span>${paid.length ? '✅' : '🏦'} Paid from personal accounts</span><span class="num">${money(total)}</span></h2>
+    return `<div class="card outside"><h2 class="o-head"><span>${paid.length ? ICONS.svgIcon('check', 18, 'var(--good)', 2.6) : ICONS.svgIcon('landmark', 18, 'var(--accent)')} Paid from personal accounts</span><span class="num">${money(total)}</span></h2>
       ${oc.map(c => `<div class="o-row"><span class="tile" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, 18)}</span><span class="grow">${esc(c.name)}</span><span class="num">${money(c.monthly_budget)}</span></div>`).join('')}
-      ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span><button class="link" data-act="outside-undo">Undo</button></div>`
-        : `<div class="o-done"><span class="grow muted">Not ticked for ${esc(monthName(S.month, true))} yet</span><button class="o-pill" data-act="outside-paid">✓ Mark paid</button></div>`}</div>`;
+      ${paid.length ? `<div class="o-done"><span class="grow c-good">✓ All paid · ${esc(when)}</span>${circ('rotate-ccw', 'Undo', 'data-act="outside-undo"')}</div>`
+        : `<div class="o-done"><span class="grow muted">Not ticked for ${esc(monthName(S.month, true))} yet</span>${circ('check', 'Mark all as paid', 'data-act="outside-paid"')}</div>`}</div>`;
   })()}
-  ${S.editBudgets ? budgetEditor() : `<div class="card"><h2 class="cat-head"><span>Categories</span><button class="link" data-act="edit-budgets">✏️ Edit budgets</button></h2>
+  ${S.editBudgets ? budgetEditor() : `<div class="card"><h2 class="cat-head"><span>Categories</span>${circ('pencil', 'Edit budgets', 'data-act="edit-budgets"')}</h2>
     ${cats.map(c => catRow(c) + (c.children.length && S.open?.has(c.id) ? `<div class="sub">${c.children.map(k => catRow(k, true)).join('')}
         <button class="see-all" data-act="cat" data-id="${c.id}">See all ${esc(c.name)} spending ›</button></div>` : '')).join('') || `<div class="empty">No spending yet this month 🌱</div>`}
     ${M.unsortedSpent > 0 ? `<button class="cat-row" data-act="unsorted"><div class="emoji" style="background:var(--warn-soft)">${ico('❓', 'var(--warn)')}</div><div class="grow"><div class="row"><span class="name grow">Not sorted yet</span><span class="amt">${money(M.unsortedSpent)}</span></div></div></button>` : ''}
@@ -518,12 +520,12 @@ function homeHTML() {
 function spendingHTML() {
   const { q, mode } = S.filter;
   const modeCat = mode.startsWith('cat:') ? catById(mode.slice(4)) : null;
-  const chips = [['all', 'All'], ['unsorted', '🧐 Needs a category'], ['in', '💰 Money in'], ['joint', 'Joint'], ['mine', S.me.display_name], ...(S.partner ? [['theirs', S.partner.display_name]] : [])];
-  if (modeCat) chips.splice(1, 0, [mode, `${modeCat.emoji} ${modeCat.name}`]);
+  const chips = [['all', 'All'], ['unsorted', 'To sort', 'circle-help'], ['in', 'In', 'arrow-down-left'], ['joint', 'Joint'], ['mine', S.me.display_name], ...(S.partner ? [['theirs', S.partner.display_name]] : [])];
+  if (modeCat) chips.splice(1, 0, [mode, modeCat.name, ICONS.iconName(modeCat.emoji)]);
   return `
-  <div class="topbar">${monthSwitch()}<button class="btn small secondary" data-act="import">⬆️ Import</button></div>
+  <div class="topbar">${monthSwitch()}${circ('upload', 'Import a bank file', 'data-act="import"')}</div>
   <input class="search" type="search" placeholder="🔍 Search" value="${esc(q)}" data-act="search">
-  <div class="chips">${chips.map(([k, l]) => `<button class="chip ${mode === k ? 'on' : ''}" data-act="filter" data-mode="${esc(k)}">${esc(l)}</button>`).join('')}</div>
+  <div class="chips">${chips.map(([k, l, ic]) => `<button class="chip ${mode === k ? 'on' : ''}" data-act="filter" data-mode="${esc(k)}">${ic ? ICONS.svgIcon(ic, 15) : ''}${esc(l)}</button>`).join('')}</div>
   <div id="tx-list">${txListHTML()}</div>`;
 }
 
@@ -648,11 +650,11 @@ function donutSVG(parts, total) {
 function budgetEditor() {
   const spend = S.categories.filter(c => c.kind === 'spend');
   const tops = spend.filter(c => !c.parent_id || !spend.some(p => p.id === c.parent_id));
-  const del = (c, what) => `<button class="be-del" data-act="del-cat" data-id="${c.id}" aria-label="Delete ${esc(what)}">🗑️</button>`;
+  const del = (c, what) => `<button class="be-del" data-act="del-cat" data-id="${c.id}" aria-label="Delete ${esc(what)}" title="Delete ${esc(what)}">${ICONS.svgIcon('circle-minus', 24, 'var(--bad)', 2)}</button>`;
   const input = (c, label) => `<div class="be-row"><label class="be-lab"><span class="be-emoji tile" style="background:${esc(c.color)}22">${ico(c.emoji, c.color, 18)}</span><span class="grow ellip">${esc(label ?? c.name)}</span>
     <span class="be-box">$<input data-budget="${c.id}" inputmode="decimal" enterkeyhint="next" value="${c.monthly_budget ? +c.monthly_budget.toFixed(2) : ''}" placeholder="0"></span></label>${label ? '<span class="be-del"></span>' : del(c, c.name)}</div>`;
   const groupTotal = g => g.monthly_budget + sum(childrenOf(g.id).filter(k => k.kind === 'spend'), k => k.monthly_budget);
-  return `<div class="card budget-edit"><h2 class="cat-head"><span>Monthly budgets</span><button class="btn small" data-act="edit-budgets">Done</button></h2>
+  return `<div class="card budget-edit"><h2 class="cat-head"><span>Monthly budgets</span>${circ('check', 'Done', 'data-act="edit-budgets"', 'solid')}</h2>
     <div class="small muted" style="margin:-2px 0 8px">Tap an amount to change it. It saves straight away and applies to every month.</div>
     ${tops.map(g => { const kids = childrenOf(g.id).filter(k => k.kind === 'spend');
       if (!kids.length) return input(g);
@@ -738,7 +740,7 @@ function openTxSheet(t) {
   let dir = d.amount > 0 ? 'in' : 'out';
   const sheet = openSheet(`
     <h3>${isNew ? 'Add spending' : settle ? 'Settle up' : 'Edit'}</h3>
-    ${seg('dir', [['out', '💸 Money out'], ['in', '💰 Money in']], dir)}
+    ${seg('dir', [['out', 'Money out'], ['in', 'Money in']], dir)}
     <input class="amount-input" id="tx-amt" inputmode="decimal" placeholder="$0" value="${d.amount ? Math.abs(d.amount).toFixed(2) : ''}">
     <input id="tx-desc" placeholder="What was it? (optional)" value="${esc(d.description)}">
     ${settle ? '' : `<label>Category</label>${catGrid(d.category_id)}<div id="rule-ask"></div>`}
@@ -1023,7 +1025,7 @@ function openSettings() {
       <button class="btn small" id="s-share" style="margin-top:10px">Share code</button></div>` : ''}
     <label>Look</label>${seg('theme', [['auto', 'Auto'], ['light', '☀️ Light'], ['dark', '🌙 Dark']], theme)}
     <div class="card" style="margin-top:16px;padding:4px 14px">
-      <button class="list-btn" id="s-import">⬆️ Import a bank file<span class="chev">›</span></button>
+      <button class="list-btn" id="s-import">📥 Import a bank file<span class="chev">›</span></button>
       <button class="list-btn" id="s-cats">🏷️ Categories &amp; budgets<span class="chev">›</span></button>
       <button class="list-btn" id="s-push">🔔 Weekly summary on this phone<span class="chev">›</span></button>
       <button class="list-btn" id="s-nicks">🏷️ Names for bank accounts (${(S.nicknames || []).length})<span class="chev">›</span></button>
