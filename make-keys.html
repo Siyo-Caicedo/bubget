@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bubget: make notification keys</title>
+<style>body{font-family:system-ui,sans-serif;max-width:640px;margin:40px auto;padding:0 16px;line-height:1.5}
+textarea{width:100%;font-family:monospace;font-size:13px;padding:8px}button{font-size:17px;padding:12px 18px;border-radius:12px;border:0;background:#7c5cff;color:#fff}</style></head>
+<body>
+<h1>Make notification keys</h1>
+<p>This makes a key pair on <b>this device only</b>. Nothing is sent anywhere. Do it once.</p>
+<button id="go">Make my keys</button>
+<div id="out" hidden>
+  <h3>1. Public key</h3><p>Goes in <code>config.js</code> as VAPID_PUBLIC_KEY <b>and</b> in a GitHub secret named <code>VAPID_PUBLIC_KEY</code>.</p>
+  <textarea id="pub" rows="3" readonly></textarea>
+  <h3>2. Private key (keep secret!)</h3><p>Only goes in a GitHub secret named <code>VAPID_PRIVATE_KEY</code>. Never put it in any file.</p>
+  <textarea id="priv" rows="2" readonly></textarea>
+</div>
+<script>
+const b64u = buf => btoa(String.fromCharCode(...new Uint8Array(buf))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+document.getElementById('go').onclick = async () => {
+  const kp = await crypto.subtle.generateKey({ name: 'ECDH', namedCurve: 'P-256' }, true, ['deriveBits']);
+  const raw = await crypto.subtle.exportKey('raw', kp.publicKey);
+  const jwk = await crypto.subtle.exportKey('jwk', kp.privateKey);
+  document.getElementById('pub').value = b64u(raw);
+  document.getElementById('priv').value = jwk.d;
+  document.getElementById('out').hidden = false;
+};
+</script></body></html>
